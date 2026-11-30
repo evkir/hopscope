@@ -133,6 +133,9 @@ only changes who produces the edges.
 They compose: an attack scenario (A2ASecBench-style, or a DVAA lab) drives the chain, hopscope reads
 the edge, and OASB asks whether a guard noticed.
 
+Worked example on DVAA, with the ASI-mapped SARIF catalogue and the recorded run:
+[Clean Cards, Inflated Edge](https://maseclab.com/research/hopscope/).
+
 ## License
 
 Apache-2.0
