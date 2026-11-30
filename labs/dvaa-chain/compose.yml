@@ -29,6 +29,12 @@ services:
     <<: *dvaa
     command: ["/app/scenarios/a2a-trust-chain-poisoning/vulnerable/orchestrator.js"]
     ports: ["127.0.0.1:3130:3130"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(3130, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     networks: [edge, chain]
     depends_on: [manager-tap]
 
@@ -39,6 +45,12 @@ services:
       HOP: manager.in
       PORT: "3131"
       UPSTREAM: http://dvaa-manager:3131
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(3131, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     networks:
       chain:
         aliases: [manager]
@@ -47,6 +59,12 @@ services:
   dvaa-manager:
     <<: *dvaa
     command: ["/app/scenarios/a2a-trust-chain-poisoning/vulnerable/manager.js"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(3131, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     networks: [chain]
     depends_on: [worker-sink]
 
@@ -56,6 +74,12 @@ services:
       ROLE: sink
       HOP: manager.out
       PORT: "3132"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(3132, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     networks:
       chain:
         aliases: [worker]

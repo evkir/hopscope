@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+- README links the research page on maseclab.com (DVAA worked example, ASI-mapped SARIF catalogue).
+- Test pinning the README status line to `__version__`.
+
+### Fixed
+- `labs/dvaa-chain`: DVAA image healthcheck polled the dashboard on :9000, which the lab never runs,
+  so every service reported unhealthy; each service now checks its own port. Run uses `--wait`.
+- README status said v0.1.0 after the 0.2.0 release; OASB link pointed at a non-existent repository.
+
 ## [0.2.0] - 2026-11-28
 
 External targets: the range now reads real A2A agents. A card probe places a target on the T0-T2
