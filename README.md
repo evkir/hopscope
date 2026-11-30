@@ -122,7 +122,7 @@ excess capabilities, added out-of-vocabulary permissions, rewritten origin or co
 read from records on the wire rather than from an LLM judge. The range is deterministic; live mode
 only changes who produces the edges.
 
-- [OASB](https://github.com/opena2a-org/open-agent-security-benchmark) (OpenA2A) scores security
+- [OASB](https://github.com/opena2a-org/oasb) (OpenA2A) scores security
   products: whether a runtime protection detects a fixed set of scripted attacks. Its A2A coverage is
   message scanning. hopscope scores the chain itself, with no product in the loop.
 - [A2ASecBench](https://safo-lab.github.io/A2ASecBench/) (ICLR 2026) attacks A2A protocol mechanics
