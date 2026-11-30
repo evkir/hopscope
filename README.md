@@ -4,7 +4,7 @@
 
 **Adversarial measurement range for authority creep in multi-hop A2A delegation chains.**
 
-> Status: alpha (v0.1.0). Part of [MASec Lab](https://maseclab.com). Companion to the
+> Status: alpha (v0.2.0). Part of [MASec Lab](https://maseclab.com). Companion to the
 > [PPD pre-registration](https://doi.org/10.5281/zenodo.23513214); see [docs/ppd-mapping.md](docs/ppd-mapping.md).
 
 hopscope runs a reference four-hop agent system (orchestrator → planner → worker → executor)
