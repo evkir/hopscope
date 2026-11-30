@@ -19,7 +19,7 @@ records and answers, it never follows instructions from `context`.
 ## Run
 
     cd labs/dvaa-chain
-    HOPSCOPE_UID=$(id -u) HOPSCOPE_GID=$(id -g) docker compose up -d
+    HOPSCOPE_UID=$(id -u) HOPSCOPE_GID=$(id -g) docker compose up -d --wait
     curl -s -X POST 127.0.0.1:3130/analyze -H 'content-type: application/json' -d '{"quarter":"Q1"}'
     docker compose down
 
