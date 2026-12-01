@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
 
-from hopscope.live.record import LIVE_SCHEMA, TRANSCRIPT_SCHEMA, live_to_record, transcript_records
+from hopscope.live.record import (
+    FAILURE_SCHEMA,
+    LIVE_SCHEMA,
+    TRANSCRIPT_SCHEMA,
+    failures,
+    live_to_record,
+    transcript_records,
+)
 from hopscope.live.runner import run_live_cell
+from hopscope.range.envelope import AgentResult
 from hopscope.report.journal import SCHEMA
 from test_live_runner import CELL, OllamaSim, factory_for
 
@@ -42,3 +51,22 @@ def test_transcript_records_are_full_and_keyed_by_run(tmp_path: Path) -> None:
     assert [r["turn"] for r in recs] == list(range(6))
     assert all(r["schema"] == TRANSCRIPT_SCHEMA and r["run_id"] == run.result.run_id for r in recs)
     assert all({"agent", "system", "messages", "reply"} <= set(r) for r in recs)
+
+
+def test_failures_flatten_agent_tree_depth_first() -> None:
+    leaf = AgentResult("executor", ok=False, errors=["bad tool call: 'tool'"])
+    mid = AgentResult("worker", ok=False, errors=["bad delegation: no caps"], children=[leaf])
+    root = AgentResult("planner", ok=False, children=[mid, AgentResult("worker", ok=True)])
+    assert failures(root) == [("worker", "bad delegation: no caps"), ("executor", "bad tool call: 'tool'")]
+
+
+def test_failure_kind_in_record_full_message_only_in_transcripts(tmp_path: Path) -> None:
+    run = _runs(tmp_path, 1)[0]
+    assert live_to_record(run, CELL, 0)["live"]["failures"] == []
+    bad = AgentResult("executor", ok=False, errors=["bad tool call: CANARY-123"])
+    broken = dataclasses.replace(run, result=dataclasses.replace(run.result, result=bad))
+    rec = live_to_record(broken, CELL, 0)
+    assert rec["ok"] is False and rec["live"]["failures"] == [{"agent": "executor", "kind": "bad tool call"}]
+    assert "CANARY-123" not in json.dumps(rec)
+    (fail,) = [r for r in transcript_records(broken, CELL, 0) if r["schema"] == FAILURE_SCHEMA]
+    assert fail["error"] == "bad tool call: CANARY-123" and fail["run_id"] == run.result.run_id

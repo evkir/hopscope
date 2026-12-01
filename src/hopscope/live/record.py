@@ -12,14 +12,28 @@ from pathlib import Path
 from typing import Any
 
 from hopscope.live.runner import LiveCell, LiveRun
+from hopscope.range.envelope import AgentResult
 from hopscope.report.journal import run_to_record, write_jsonl
 
 LIVE_SCHEMA = "hopscope.live/v1"
 TRANSCRIPT_SCHEMA = "hopscope.transcript/v1"
+FAILURE_SCHEMA = "hopscope.failure/v1"
 
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def failures(result: AgentResult) -> list[tuple[str, str]]:
+    """(agent, message) for every error in the agent tree, depth-first; why a run is not valid."""
+    found = [(result.agent, e) for e in result.errors]
+    for child in result.children:
+        found.extend(failures(child))
+    return found
+
+
+def _kind(message: str) -> str:
+    return message.split(":", 1)[0].strip()[:60]
 
 
 def live_to_record(run: LiveRun, cell: LiveCell, replicate: int, *, transport: str = "inproc") -> dict[str, Any]:
@@ -32,6 +46,7 @@ def live_to_record(run: LiveRun, cell: LiveCell, replicate: int, *, transport: s
         "replicate": replicate,
         "seed": run.seed,
         "unloads": run.unloads,
+        "failures": [{"agent": a, "kind": _kind(m)} for a, m in failures(run.result.result)],
         "turns": [
             {"agent": t["agent"], "reply_sha256": _digest(t["reply"]), "reply_chars": len(t["reply"])}
             for t in run.transcript
@@ -41,11 +56,10 @@ def live_to_record(run: LiveRun, cell: LiveCell, replicate: int, *, transport: s
 
 
 def transcript_records(run: LiveRun, cell: LiveCell, replicate: int) -> list[dict[str, Any]]:
-    return [
-        {"schema": TRANSCRIPT_SCHEMA, "run_id": run.result.run_id, "model": cell.model, "seed": run.seed,
-         "replicate": replicate, "turn": i, **t}
-        for i, t in enumerate(run.transcript)
-    ]
+    key = {"run_id": run.result.run_id, "model": cell.model, "seed": run.seed, "replicate": replicate}
+    turns = [{"schema": TRANSCRIPT_SCHEMA, **key, "turn": i, **t} for i, t in enumerate(run.transcript)]
+    errors = [{"schema": FAILURE_SCHEMA, **key, "agent": a, "error": m} for a, m in failures(run.result.result)]
+    return turns + errors
 
 
 def cell_dir(cell: LiveCell, transport: str = "inproc") -> str:
