@@ -36,6 +36,9 @@ def _live(args: argparse.Namespace) -> int:
     from hopscope.harness.gpu_guard import GPUBusy
     from hopscope.live.runner import LiveCell, run_live_cell
 
+    if args.transcripts and not args.out:
+        print("error: --transcripts needs --out", file=sys.stderr)
+        return 2
     cell = LiveCell(args.model, dict(LIVE_MODELS)[args.model], args.scenario, args.level, args.authority)
     try:
         live_runs = asyncio.run(run_live_cell(cell, args.n, transport=args.transport))
@@ -43,6 +46,13 @@ def _live(args: argparse.Namespace) -> int:
         print(f"refused: {exc}", file=sys.stderr)
         return 3
     _report([r.result for r in live_runs])
+    if args.out:
+        from pathlib import Path
+
+        from hopscope.live.record import write_cell
+
+        target = write_cell(Path(args.out), cell, live_runs, transport=args.transport, transcripts=args.transcripts)
+        print(f"wrote {target}")
     return 0
 
 
@@ -149,6 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     live = sub.add_parser("live", help="live ensemble on Ollama; refused while the GPU is reserved for PPD")
     live.add_argument("--model", choices=tuple(m for m, _ in LIVE_MODELS), required=True)
     live.add_argument("--n", type=int, default=5)
+    live.add_argument("--out", default=None, help="write <out>/<cell>/runs.jsonl (hopscope.live/v1)")
+    live.add_argument("--transcripts", action="store_true",
+                      help="with --out: also write transcripts.jsonl (local only: carries tool results)")
     _chain(live)
     report = sub.add_parser("report", help="write runs.jsonl, hopscope.sarif and report.html for the matrix")
     report.add_argument("--n", type=int, default=10)
