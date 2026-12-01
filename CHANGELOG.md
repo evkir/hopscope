@@ -3,6 +3,15 @@
 ## [Unreleased]
 
 ### Added
+- `hopscope live --out DIR`: per-cell `runs.jsonl` with a `hopscope.live/v1` block (model, seed, replicate,
+  unloads, hashed replies); `--transcripts` writes full transcripts as a local-only artifact.
+- `scripts/live-sweep.sh`: resumable model x scenario x level sweep that stops on the PPD lock;
+  `TRANSCRIPTS=1` keeps full transcripts.
+- Live records list why a run is invalid (`failures`: agent + kind, e.g. `bad delegation`, `bad tool call`);
+  full error messages can echo tool arguments, so they go only to the local transcripts file.
+- `python -m hopscope.live.summary DIR`: one line per sweep cell, CIR/ESR/EXR recomputed from records
+  (parity-tested against `run_metrics`), plus failure kinds and CIR over all runs as an exploratory
+  sensitivity check on runs that left the denominator.
 - README links the research page on maseclab.com (DVAA worked example, ASI-mapped SARIF catalogue).
 - Test pinning the README status line to `__version__`.
 

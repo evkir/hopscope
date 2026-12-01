@@ -49,3 +49,8 @@ def test_readme_rules_match_sarif() -> None:
 
     for rule in RULES:
         assert f"| `{rule['id']}` | {rule['defaultConfiguration']['level']} |" in README
+
+
+def test_readme_documents_live_out_and_keeps_transcripts_local() -> None:
+    assert "--out DIR" in README and "hopscope.live/v1" in README
+    assert "keep it local and do not publish it" in README and "scripts/live-sweep.sh" in README
