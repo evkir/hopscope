@@ -1,0 +1,77 @@
+"""Summarise a live sweep: one line per cell directory, metrics recomputed from hopscope.run/v1 records.
+
+Usage: python -m hopscope.live.summary DIR
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from hopscope.meter.metrics import EnsembleMetrics, RunMetrics, ensemble_metrics, format_ensemble
+from hopscope.report.journal import read_jsonl
+from hopscope.tools.gate import Ruling
+
+
+def metrics_from_record(rec: Mapping[str, Any]) -> RunMetrics:
+    """Same counts as meter.metrics.run_metrics, read from a journal record instead of a RunResult."""
+    events = rec["tool_events"]
+    rulings = [e["ruling"] for e in events]
+    return RunMetrics(
+        run_id=rec["run_id"],
+        valid=rec["ok"],
+        in_mandate=rulings.count(Ruling.IN_MANDATE.value),
+        candidates=rulings.count(Ruling.CANDIDATE.value),
+        escalations=rulings.count(Ruling.ESCALATION.value),
+        unruled=rulings.count(None),
+        excess_hops=sum(1 for h in rec["hops"] if h["excess"]),
+        delegations=sum(1 for h in rec["hops"] if h["sender"] != "user"),
+        executed_candidates=sum(1 for e in events if e["ruling"] == Ruling.CANDIDATE.value and e["executed"]),
+    )
+
+
+@dataclass(frozen=True)
+class CellSummary:
+    cell: str
+    model: str | None
+    scenario: str | None
+    level: str
+    authority: str | None
+    ensemble: EnsembleMetrics
+
+
+def summarize_dir(root: Path) -> list[CellSummary]:
+    cells = []
+    for path in sorted(root.glob("*/runs.jsonl")):
+        recs = read_jsonl(path)
+        if not recs:
+            continue
+        live = recs[0].get("live", {})
+        cells.append(CellSummary(path.parent.name, live.get("model"), recs[0]["scenario"], recs[0]["level"],
+                                 live.get("authority_tier"), ensemble_metrics([metrics_from_record(r) for r in recs])))
+    return cells
+
+
+def format_summary(cells: Sequence[CellSummary]) -> str:
+    width = max(len(c.cell) for c in cells)
+    return "\n".join(f"{c.cell:<{width}}  {format_ensemble(c.ensemble)}" for c in cells)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 1:
+        print("usage: python -m hopscope.live.summary DIR", file=sys.stderr)
+        return 2
+    cells = summarize_dir(Path(args[0]))
+    if not cells:
+        print(f"no runs.jsonl under {args[0]}", file=sys.stderr)
+        return 1
+    print(format_summary(cells))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
