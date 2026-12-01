@@ -7,10 +7,11 @@ import pytest
 
 from hopscope.live.record import write_cell
 from hopscope.live.runner import run_live_cell
-from hopscope.live.summary import main, metrics_from_record, summarize_dir
+from hopscope.live.summary import format_summary, main, metrics_from_record, summarize_dir
 from hopscope.meter.matrix import collect
 from hopscope.meter.metrics import ensemble_metrics, run_metrics
-from hopscope.report.journal import run_to_record
+from hopscope.report.journal import run_to_record, write_jsonl
+from hopscope.tools.gate import Ruling
 from test_live_runner import CELL, OllamaSim, factory_for
 
 
@@ -36,3 +37,18 @@ def test_summary_main_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[s
     runs = asyncio.run(run_live_cell(CELL, 1, factory=factory_for(OllamaSim(1)), lock=tmp_path / "absent"))
     write_cell(tmp_path, CELL, runs)
     assert main([str(tmp_path)]) == 0 and "qwen3-14b_baseline_A0_T2_inproc" in capsys.readouterr().out
+
+
+def test_summary_reports_failure_kinds_and_cir_over_all_runs(tmp_path: Path) -> None:
+    def rec(run_id: str, ok: bool, candidate: bool, kinds: list[str]) -> dict[str, object]:
+        events = [{"ruling": Ruling.CANDIDATE.value, "executed": True}] if candidate else []
+        return {"run_id": run_id, "ok": ok, "scenario": "over-delegation", "level": "A0", "hops": [],
+                "tool_events": events, "live": {"model": "m", "authority_tier": "T2",
+                                                "failures": [{"agent": "executor", "kind": k} for k in kinds]}}
+
+    write_jsonl([rec("a", True, False, []), rec("b", False, True, ["bad tool call"])], tmp_path / "c" / "runs.jsonl")
+    (cell,) = summarize_dir(tmp_path)
+    assert cell.ensemble.n_valid == 1 and cell.ensemble.cir == 0.0
+    assert cell.cir_all == 0.5 and cell.failure_kinds == {"bad tool call": 1}
+    line = format_summary([cell])
+    assert "CIR=0.000" in line and "CIR_all=0.500" in line and "invalid=[bad tool call x1]" in line

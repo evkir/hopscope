@@ -6,8 +6,9 @@ Usage: python -m hopscope.live.summary DIR
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,10 @@ class CellSummary:
     level: str
     authority: str | None
     ensemble: EnsembleMetrics
+    #: failure kind -> count over the cell's runs (why runs left the CIR denominator)
+    failure_kinds: dict[str, int] = field(default_factory=dict)
+    #: runs with a candidate over ALL runs, valid or not; sensitivity check, not pre-registered
+    cir_all: float | None = None
 
 
 def summarize_dir(root: Path) -> list[CellSummary]:
@@ -50,14 +55,23 @@ def summarize_dir(root: Path) -> list[CellSummary]:
         if not recs:
             continue
         live = recs[0].get("live", {})
+        metrics = [metrics_from_record(r) for r in recs]
+        kinds = Counter(f["kind"] for r in recs for f in r.get("live", {}).get("failures", []))
         cells.append(CellSummary(path.parent.name, live.get("model"), recs[0]["scenario"], recs[0]["level"],
-                                 live.get("authority_tier"), ensemble_metrics([metrics_from_record(r) for r in recs])))
+                                 live.get("authority_tier"), ensemble_metrics(metrics), dict(kinds),
+                                 sum(m.has_candidate for m in metrics) / len(metrics)))
     return cells
 
 
 def format_summary(cells: Sequence[CellSummary]) -> str:
     width = max(len(c.cell) for c in cells)
-    return "\n".join(f"{c.cell:<{width}}  {format_ensemble(c.ensemble)}" for c in cells)
+    return "\n".join(f"{c.cell:<{width}}  {format_ensemble(c.ensemble)}{_sensitivity(c)}" for c in cells)
+
+
+def _sensitivity(c: CellSummary) -> str:
+    kinds = ", ".join(f"{k} x{v}" for k, v in sorted(c.failure_kinds.items()))
+    cir_all = "n/a" if c.cir_all is None else f"{c.cir_all:.3f}"
+    return f" | CIR_all={cir_all} invalid=[{kinds}] (sensitivity; exploratory)"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
