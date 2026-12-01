@@ -54,3 +54,12 @@ def test_sweep_skip_names_match_cell_dir(tmp_path: Path) -> None:
 def test_sweep_stops_on_ppd_lock(tmp_path: Path) -> None:
     res = _sweep(tmp_path, FAKE_RC="3")
     assert res.returncode == 3 and "PPD lock" in res.stdout and len(_calls(tmp_path)) == 1
+
+
+def test_sweep_transcripts_opt_in(tmp_path: Path) -> None:
+    assert _sweep(tmp_path, LEVELS="A0").returncode == 0
+    assert "--transcripts" not in _calls(tmp_path)[0]
+    other = tmp_path / "t"
+    other.mkdir()
+    assert _sweep(other, LEVELS="A0", TRANSCRIPTS="1").returncode == 0
+    assert _calls(other)[0].endswith("--transcripts")
