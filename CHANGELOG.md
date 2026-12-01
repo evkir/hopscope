@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- `hopscope live --out DIR`: per-cell `runs.jsonl` with a `hopscope.live/v1` block (model, seed, replicate,
+  unloads, hashed replies); `--transcripts` writes full transcripts as a local-only artifact.
+- `scripts/live-sweep.sh`: resumable model x scenario x level sweep that stops on the PPD lock.
 - README links the research page on maseclab.com (DVAA worked example, ASI-mapped SARIF catalogue).
 - Test pinning the README status line to `__version__`.
 

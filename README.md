@@ -112,6 +112,17 @@ run the way PPD §5 runs them: a freshly loaded model before every agent turn, s
 coordinates, shipped sampling parameters, `truncate`/`shift` off. The command exits with code 3 while
 `~/.ppd-collection.lock` exists or while Ollama already holds a model, and checks the lock again between runs.
 
+`--out DIR` writes `DIR/<model>_<scenario>_<level>_<authority>_<transport>/runs.jsonl`: one
+`hopscope.run/v1` record per replicate with a `live` block (`hopscope.live/v1`: model, seed, replicate,
+model unloads, and each agent reply as sha256 + length). `--transcripts` adds `transcripts.jsonl` with full
+prompts and replies; it carries simulated tool results, so keep it local and do not publish it.
+`scripts/live-sweep.sh` runs a model x scenario x level grid one cell at a time, skips cells that already
+have `runs.jsonl`, and stops on the PPD lock:
+
+```bash
+OUT=~/hopscope-live N=10 LEVELS="A0 A2" scripts/live-sweep.sh
+```
+
 Maps to OWASP Top 10 for Agentic Applications: ASI03, ASI07, ASI08.
 
 ## How hopscope relates to other benchmarks
