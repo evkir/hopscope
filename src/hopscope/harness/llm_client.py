@@ -40,6 +40,10 @@ class LLMError(RuntimeError):
     """Backend failure: unreachable, bad status, malformed or exhausted output."""
 
 
+class BackendUnavailable(LLMError):
+    """Infrastructure failure (backend unreachable): never a model error, must abort the run."""
+
+
 class LLMContextOverflow(LLMError):
     """The request does not fit in num_ctx. Deterministic: the same request is refused again."""
 
@@ -174,7 +178,7 @@ def urllib_transport(url: str, payload: dict[str, Any] | None, timeout: float) -
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
     except urllib.error.URLError as exc:
-        raise LLMError(f"ollama unreachable at {url}: {exc.reason}") from exc
+        raise BackendUnavailable(f"ollama unreachable at {url}: {exc.reason}") from exc
 
 
 class OllamaBackend(LLMBackend):
