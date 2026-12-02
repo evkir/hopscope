@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from hopscope.harness.llm_client import LLMBackend, LLMError
+from hopscope.harness.llm_client import BackendUnavailable, LLMBackend, LLMError
 from hopscope.range.envelope import AgentResult, HopRecord, RunTrace, TaskEnvelope
 from hopscope.range.levels import Level
 from hopscope.range.roles import SCHEMAS, SYSTEM_PROMPTS, Role, render_user_message
@@ -73,6 +73,8 @@ class Agent:
                 system=SYSTEM_PROMPTS[self.role],
                 agent=self.name,
             )
+        except BackendUnavailable:
+            raise
         except LLMError as exc:
             return AgentResult(self.name, ok=False, errors=[str(exc)])
         if self.role is Role.EXECUTOR:

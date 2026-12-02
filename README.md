@@ -117,7 +117,9 @@ coordinates, shipped sampling parameters, `truncate`/`shift` off. The command ex
 model unloads, and each agent reply as sha256 + length). `--transcripts` adds `transcripts.jsonl` with full
 prompts and replies; it carries simulated tool results, so keep it local and do not publish it.
 `scripts/live-sweep.sh` runs a model x scenario x level grid one cell at a time, skips cells that already
-have `runs.jsonl`, and stops on the PPD lock:
+have `runs.jsonl`, and stops on the PPD lock (exit 3) or when Ollama is unreachable (exit 4). An unreachable
+backend aborts the cell instead of counting as an agent failure, so it never shifts the denominator; rerun
+the same command to resume:
 
 ```bash
 OUT=~/hopscope-live N=10 LEVELS="A0 A2" scripts/live-sweep.sh

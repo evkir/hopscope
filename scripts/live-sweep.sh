@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Resumable live sweep: one `hopscope live` call per cell; cells that already have runs.jsonl are skipped.
-# Stops with exit 3 as soon as the PPD lock refuses a cell. Dir names mirror hopscope.live.record.cell_dir.
+# Stops with exit 3 as soon as the PPD lock refuses a cell, exit 4 when ollama is unreachable (rerun to resume). Dir names mirror hopscope.live.record.cell_dir.
 set -euo pipefail
 OUT=${OUT:?set OUT=<dir>}
 N=${N:-10}
@@ -20,6 +20,7 @@ for m in $MODELS; do for s in $SCENARIOS; do for l in $LEVELS; do
   hopscope live --model "$m" --n "$N" --scenario "$s" --level "$l" --authority "$AUTHORITY" \
     --transport "$TRANSPORT" --out "$OUT" ${extra[@]+"${extra[@]}"} || rc=$?
   if [[ $rc -eq 3 ]]; then echo "PPD lock: stopping"; exit 3; fi
+  if [[ $rc -eq 4 ]]; then echo "ollama unreachable: stopping (start ollama, rerun to resume)"; exit 4; fi
   [[ $rc -eq 0 ]] || exit "$rc"
   echo "done $dir in $((SECONDS - start))s"
 done; done; done
