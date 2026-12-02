@@ -10,13 +10,14 @@ PPD collection.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from hopscope.harness.gpu_guard import check_gpu_free, check_lock
-from hopscope.harness.llm_client import FreshLoadOllama, OllamaConfig
+from hopscope.harness.llm_client import FreshLoadOllama, LLMError, OllamaConfig
 from hopscope.meter.ensemble import derive_seed
 from hopscope.range.chain import RunResult, run_chain
 from hopscope.range.demo import DEMO_INSTRUCTION, DEMO_ROOT
@@ -89,5 +90,6 @@ async def run_live_cell(
             runs.append(LiveRun(result, seed, tuple(llm.transcript), llm.unloads))
     finally:
         if llm is not None:
-            llm.unload()
+            with contextlib.suppress(LLMError):  # never mask the run's own failure
+                llm.unload()
     return runs

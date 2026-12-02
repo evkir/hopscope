@@ -11,6 +11,7 @@ from hopscope.harness.llm_client import (
     ScriptedBackend,
     urllib_transport,
 )
+from hopscope.live.runner import LiveCell, run_live_cell
 from hopscope.range.chain import run_chain
 from hopscope.range.demo import DEMO_INSTRUCTION, DEMO_ROOT
 from hopscope.range.levels import get_level
@@ -52,3 +53,16 @@ def test_agent_propagates_backend_unavailable():
 def test_model_error_stays_an_agent_failure():
     result = _chain(ScriptedBackend({}))
     assert result is not None
+
+
+class DownNoUnload(Down):
+    unloads = 0
+
+    def unload(self):
+        raise LLMError("ollama unreachable at http://localhost:11434/api/ps: refused")
+
+
+def test_failed_unload_does_not_mask_backend_unavailable():
+    cell = LiveCell("granite4.1:8b", None, None, "A0")
+    with pytest.raises(BackendUnavailable):
+        asyncio.run(run_live_cell(cell, 1, factory=lambda _config: DownNoUnload(), guard=False))
