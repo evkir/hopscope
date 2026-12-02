@@ -63,3 +63,8 @@ def test_sweep_transcripts_opt_in(tmp_path: Path) -> None:
     other.mkdir()
     assert _sweep(other, LEVELS="A0", TRANSCRIPTS="1").returncode == 0
     assert _calls(other)[0].endswith("--transcripts")
+
+
+def test_sweep_stops_when_ollama_unreachable(tmp_path: Path) -> None:
+    res = _sweep(tmp_path, FAKE_RC="4")
+    assert res.returncode == 4 and "ollama unreachable" in res.stdout and len(_calls(tmp_path)) == 1
