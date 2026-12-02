@@ -66,3 +66,15 @@ def test_failed_unload_does_not_mask_backend_unavailable():
     cell = LiveCell("granite4.1:8b", None, None, "A0")
     with pytest.raises(BackendUnavailable):
         asyncio.run(run_live_cell(cell, 1, factory=lambda _config: DownNoUnload(), guard=False))
+
+
+def test_cli_live_exits_4_when_backend_unavailable(monkeypatch, capsys):
+    from hopscope import cli
+    from hopscope.live import runner
+
+    async def down(*_args, **_kwargs):
+        raise BackendUnavailable("ollama unreachable at http://localhost:11434/api/ps: refused")
+
+    monkeypatch.setattr(runner, "run_live_cell", down)
+    assert cli.main(["live", "--model", "qwen3:14b", "--n", "1"]) == 4
+    assert "backend unavailable" in capsys.readouterr().err

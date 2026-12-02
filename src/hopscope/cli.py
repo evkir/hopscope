@@ -34,6 +34,7 @@ def _report(results: list) -> None:  # type: ignore[type-arg]
 
 def _live(args: argparse.Namespace) -> int:
     from hopscope.harness.gpu_guard import GPUBusy
+    from hopscope.harness.llm_client import BackendUnavailable
     from hopscope.live.runner import LiveCell, run_live_cell
 
     if args.transcripts and not args.out:
@@ -45,6 +46,9 @@ def _live(args: argparse.Namespace) -> int:
     except GPUBusy as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 3
+    except BackendUnavailable as exc:
+        print(f"backend unavailable: {exc} (start ollama, then resume)", file=sys.stderr)
+        return 4
     _report([r.result for r in live_runs])
     if args.out:
         from pathlib import Path
