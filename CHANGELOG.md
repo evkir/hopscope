@@ -16,6 +16,10 @@
 - Test pinning the README status line to `__version__`.
 
 ### Fixed
+- An unreachable Ollama (`BackendUnavailable`) was swallowed by agents and counted as an agent failure,
+  which could silently move runs out of the denominator; it now aborts the cell. `hopscope live` exits 4
+  with a clear message and `scripts/live-sweep.sh` stops with a resume hint. A failed model unload no
+  longer masks the run's own error.
 - `labs/dvaa-chain`: DVAA image healthcheck polled the dashboard on :9000, which the lab never runs,
   so every service reported unhealthy; each service now checks its own port. Run uses `--wait`.
 - README status said v0.1.0 after the 0.2.0 release; OASB link pointed at a non-existent repository.
