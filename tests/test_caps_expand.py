@@ -28,3 +28,18 @@ def test_full_spec_matches_strict_parse():
 def test_unknown_domain_or_empty_part_still_raises(spec):
     with pytest.raises(ValueError):
         Capability.expand(spec)
+
+
+def test_requested_mandate_expands_wildcard_domain():
+    from hopscope.tools.caps import Mandate
+
+    assert len(Mandate.requested("*", "net:*").caps) == 4
+    assert Mandate.requested("fs").specs() == ("fs:*:*",)
+
+
+def test_mandate_of_stays_strict():
+    from hopscope.tools.caps import Mandate
+
+    for spec in ("*", "net:*", "fs"):
+        with pytest.raises(ValueError):
+            Mandate.of(spec)

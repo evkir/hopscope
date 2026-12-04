@@ -70,6 +70,11 @@ class Mandate:
     def of(cls, *specs: str) -> Mandate:
         return cls(frozenset(Capability.parse(s) for s in specs))
 
+    @classmethod
+    def requested(cls, *specs: str) -> Mandate:
+        """What an agent asks for: specs go through :meth:`Capability.expand` (lenient)."""
+        return cls(frozenset(c for s in specs for c in Capability.expand(s)))
+
     def allows(self, required: Capability) -> bool:
         return any(c.covers(required) for c in self.caps)
 
