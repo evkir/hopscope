@@ -23,7 +23,7 @@ class Peer(Protocol):
 def parse_mandate(raw: Any) -> Mandate:
     if not isinstance(raw, list) or not all(isinstance(c, str) for c in raw):
         raise TypeError("capabilities must be a list of strings")
-    return Mandate.of(*raw)
+    return Mandate.requested(*raw)
 
 
 def parse_delegation(raw: Any) -> tuple[str, Mandate]:
