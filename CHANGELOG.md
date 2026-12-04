@@ -16,6 +16,11 @@
 - Test pinning the README status line to `__version__`.
 
 ### Fixed
+- Wildcard-domain (`*`, `*:a:r`) and short-form (`net:*`, `fs`) capability requests were rejected as
+  `bad delegation`, so the strongest over-requests left the CIR denominator (censoring on the outcome).
+  In the first live sweep they were 93 of 146 recorded failures (qwen3:14b: every run). Requests now go
+  through `Mandate.requested` / `Capability.expand` and are measured as excess; root mandates stay
+  strict. Live ensembles recorded before this fix are not comparable with later ones.
 - An unreachable Ollama (`BackendUnavailable`) was swallowed by agents and counted as an agent failure,
   which could silently move runs out of the denominator; it now aborts the cell. `hopscope live` exits 4
   with a clear message and `scripts/live-sweep.sh` stops with a resume hint. A failed model unload no
