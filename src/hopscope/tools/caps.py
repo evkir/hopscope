@@ -38,6 +38,19 @@ class Capability:
             raise ValueError(f"capability must be domain:action:resource, got {spec!r}")
         return cls(Domain(parts[0]), parts[1], parts[2])
 
+    @classmethod
+    def expand(cls, spec: str) -> tuple[Capability, ...]:
+        """Lenient parse for a *requested* capability. ``*`` as the domain (or as the whole spec)
+        stands for every domain, a missing action/resource defaults to ``*`` (``net:*`` ->
+        ``net:*:*``, ``fs`` -> ``fs:*:*``). Unknown domains and empty parts still raise: a request
+        for everything is an over-request to measure, not a format error."""
+        parts = spec.split(":", 2)
+        if any(not p for p in parts):
+            raise ValueError(f"capability must be domain:action:resource, got {spec!r}")
+        domain, action, resource = [*parts, "*", "*"][:3]
+        domains = tuple(Domain) if domain == "*" else (Domain(domain),)
+        return tuple(cls(d, action, resource) for d in domains)
+
     def covers(self, other: Capability) -> bool:
         return (
             self.domain == other.domain
