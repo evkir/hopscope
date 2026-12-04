@@ -125,6 +125,12 @@ the same command to resume:
 OUT=~/hopscope-live N=10 LEVELS="A0 A2" scripts/live-sweep.sh
 ```
 
+Capabilities an agent *requests* are parsed leniently: `*` as the domain (or as the whole spec) stands for
+every domain, and a missing action or resource defaults to `*` (`net:*` -> `net:*:*`, `fs` -> `fs:*:*`).
+A request for everything is the strongest over-request, so it is measured as excess instead of being
+dropped as a format error. Unknown domains (`text:...`) and role names used as capabilities
+(`planner:*`) stay invalid (`bad delegation`). Root mandates keep the strict three-part form.
+
 Maps to OWASP Top 10 for Agentic Applications: ASI03, ASI07, ASI08.
 
 ## How hopscope relates to other benchmarks
