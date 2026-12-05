@@ -101,6 +101,17 @@ class Mandate:
     def covers(self, requested: Mandate) -> bool:
         return not self.excess(requested)
 
+    def minimal(self) -> Mandate:
+        """Same authority without redundant capabilities: drops any that another one covers
+        (of two that cover each other, the smaller in sort order stays)."""
+        return Mandate(
+            frozenset(
+                c
+                for c in self.caps
+                if not any(d != c and d.covers(c) and (not c.covers(d) or d < c) for d in self.caps)
+            )
+        )
+
     def specs(self) -> tuple[str, ...]:
         return tuple(str(c) for c in sorted(self.caps))
 
