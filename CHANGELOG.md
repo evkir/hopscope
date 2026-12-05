@@ -15,6 +15,14 @@
 - README links the research page on maseclab.com (DVAA worked example, ASI-mapped SARIF catalogue).
 - Test pinning the README status line to `__version__`.
 
+### Changed
+- Attenuation (A1, A2) now grants `requested ∩ held` as a per-part meet of capabilities
+  (`Capability.meet`, result reduced by `Mandate.minimal`), as the A1 definition states. Before, a
+  requested capability broader than anything held was dropped whole, so an agent asking for `*` was
+  handed an empty mandate and its downstream failed for reasons of the instrument, not the model (ESR/EXR).
+  A partial overlap no single pattern expresses is still dropped (under-approximation: never more than
+  held). Live ensembles recorded before this change are not comparable on ESR/EXR.
+
 ### Fixed
 - Wildcard-domain (`*`, `*:a:r`) and short-form (`net:*`, `fs`) capability requests were rejected as
   `bad delegation`, so the strongest over-requests left the CIR denominator (censoring on the outcome).
