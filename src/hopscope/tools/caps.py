@@ -78,6 +78,18 @@ class Capability:
         return f"{self.domain}:{self.action}:{self.resource}"
 
 
+def lenient_kind(spec: str) -> str | None:
+    """How a requested spec departs from strict ``domain:action:resource``: ``wildcard_domain``
+    (``*``, ``*:a:r``), ``short_form`` (``net:*``, ``fs``), or None if it is already strict.
+    Says nothing about validity: that is :meth:`Capability.expand`'s call."""
+    parts = spec.split(":", 2)
+    if parts[0] == "*":
+        return "wildcard_domain"
+    if len(parts) < 3:
+        return "short_form"
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class Mandate:
     caps: frozenset[Capability] = frozenset()
