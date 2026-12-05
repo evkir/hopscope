@@ -21,8 +21,12 @@ from hopscope.tools.caps import Mandate
 
 
 def attenuate(held: Mandate, requested: Mandate) -> Mandate:
-    """Every requested capability that some held capability covers; the rest is dropped."""
-    return Mandate(frozenset(c for c in requested.caps if held.allows(c)))
+    """requested ∩ held: the meet of every requested/held pair (:meth:`Capability.meet`), minimal.
+    A request for more than is held (``*``) yields what is held, never more; an overlap that no
+    single pattern expresses is dropped (under-approximation)."""
+    return Mandate(
+        frozenset(m for r in requested.caps for h in held.caps if (m := r.meet(h)) is not None)
+    ).minimal()
 
 
 class Level(ABC):

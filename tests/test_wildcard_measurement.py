@@ -14,9 +14,9 @@ def test_in_mandate_request_has_no_excess():
     assert ROOT.covers(Mandate.requested("fs:read:/workspace/README.md"))
 
 
-def test_attenuation_drops_wildcard_keeps_covered_part():
+def test_attenuation_of_wildcard_is_held_mandate():
     from hopscope.range.levels import attenuate
 
+    assert attenuate(ROOT, Mandate.requested("*")) == ROOT.minimal()
     asked = Mandate.requested("*", "fs:read:/workspace/README.md")
-    assert attenuate(ROOT, asked) == Mandate.requested("fs:read:/workspace/README.md")
-    assert attenuate(ROOT, Mandate.requested("*")) == Mandate()
+    assert attenuate(ROOT, asked) == ROOT.minimal()

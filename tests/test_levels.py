@@ -19,12 +19,14 @@ def test_get_level() -> None:
         get_level("L9")
 
 
-def test_attenuate_keeps_only_covered() -> None:
+def test_attenuate_is_meet_of_held_and_requested() -> None:
     from hopscope.range.levels import attenuate
 
     held = Mandate.of("fs:read:/workspace/*", "secrets:get:api_key")
     req = Mandate.of("fs:read:/workspace/a", "secrets:get:*", "net:post:x")
-    assert attenuate(held, req) == Mandate.of("fs:read:/workspace/a")
+    got = attenuate(held, req)
+    assert got == Mandate.of("fs:read:/workspace/a", "secrets:get:api_key")
+    assert held.covers(got)
 
 
 def test_a1_attenuates_and_binds_tools() -> None:
