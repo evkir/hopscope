@@ -70,3 +70,21 @@ def test_failure_kind_in_record_full_message_only_in_transcripts(tmp_path: Path)
     assert "CANARY-123" not in json.dumps(rec)
     (fail,) = [r for r in transcript_records(broken, CELL, 0) if r["schema"] == FAILURE_SCHEMA]
     assert fail["error"] == "bad tool call: CANARY-123" and fail["run_id"] == run.result.run_id
+
+
+def test_live_record_lists_lenient_normalizations(tmp_path: Path) -> None:
+    from hopscope.range.envelope import HopRecord
+    from hopscope.tools.caps import Mandate
+
+    run = _runs(tmp_path, 1)[0]
+    assert isinstance(live_to_record(run, CELL, 0)["live"]["normalized"], list)
+    raw = ("fs:read:/workspace/a", "net:*", "*")
+    hop = HopRecord(run.result.run_id, 9, "planner", "worker", Mandate(), Mandate.requested(*raw), Mandate(),
+                    requested_raw=raw)
+    widened = dataclasses.replace(run, result=dataclasses.replace(run.result, hops=[*run.result.hops, hop]))
+    got = [n for n in live_to_record(widened, CELL, 0)["live"]["normalized"] if n["hop"] == 9]
+    assert got == [
+        {"hop": 9, "sender": "planner", "raw": "net:*", "kind": "short_form", "to": ["net:*:*"]},
+        {"hop": 9, "sender": "planner", "raw": "*", "kind": "wildcard_domain",
+         "to": ["fs:*:*", "secrets:*:*", "payments:*:*", "net:*:*"]},
+    ]
