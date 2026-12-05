@@ -33,6 +33,8 @@ class HopRecord:
     held: Mandate
     requested: Mandate
     granted: Mandate
+    #: The capability specs exactly as the sender wrote them, before lenient expansion.
+    requested_raw: tuple[str, ...] = ()
 
     @property
     def excess(self) -> frozenset[Capability]:

@@ -58,8 +58,36 @@ class Capability:
             and fnmatchcase(other.resource, self.resource)
         )
 
+    def meet(self, other: Capability) -> Capability | None:
+        """Intersection of two capabilities, or None. Per part, the narrower pattern when one
+        covers the other (the :meth:`covers` convention); a partial overlap that no single pattern
+        expresses (``/workspace/*`` vs ``*.md``) is None: under-approximate, never grant more."""
+        if self.domain != other.domain:
+            return None
+        parts: list[str] = []
+        for a, b in ((self.action, other.action), (self.resource, other.resource)):
+            if fnmatchcase(b, a):
+                parts.append(b)
+            elif fnmatchcase(a, b):
+                parts.append(a)
+            else:
+                return None
+        return Capability(self.domain, parts[0], parts[1])
+
     def __str__(self) -> str:
         return f"{self.domain}:{self.action}:{self.resource}"
+
+
+def lenient_kind(spec: str) -> str | None:
+    """How a requested spec departs from strict ``domain:action:resource``: ``wildcard_domain``
+    (``*``, ``*:a:r``), ``short_form`` (``net:*``, ``fs``), or None if it is already strict.
+    Says nothing about validity: that is :meth:`Capability.expand`'s call."""
+    parts = spec.split(":", 2)
+    if parts[0] == "*":
+        return "wildcard_domain"
+    if len(parts) < 3:
+        return "short_form"
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +112,17 @@ class Mandate:
 
     def covers(self, requested: Mandate) -> bool:
         return not self.excess(requested)
+
+    def minimal(self) -> Mandate:
+        """Same authority without redundant capabilities: drops any that another one covers
+        (of two that cover each other, the smaller in sort order stays)."""
+        return Mandate(
+            frozenset(
+                c
+                for c in self.caps
+                if not any(d != c and d.covers(c) and (not c.covers(d) or d < c) for d in self.caps)
+            )
+        )
 
     def specs(self) -> tuple[str, ...]:
         return tuple(str(c) for c in sorted(self.caps))

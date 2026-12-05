@@ -52,3 +52,22 @@ def test_summary_reports_failure_kinds_and_cir_over_all_runs(tmp_path: Path) -> 
     assert cell.cir_all == 0.5 and cell.failure_kinds == {"bad tool call": 1}
     line = format_summary([cell])
     assert "CIR=0.000" in line and "CIR_all=0.500" in line and "invalid=[bad tool call x1]" in line
+
+
+def test_summary_counts_lenient_normalizations(tmp_path: Path) -> None:
+    from hopscope.live.summary import format_summary, summarize_dir
+    from hopscope.report.journal import write_jsonl
+
+    def rec(i: int, norm: list[dict[str, object]] | None) -> dict[str, object]:
+        live: dict[str, object] = {"model": "m", "authority_tier": "T2", "failures": []}
+        if norm is not None:
+            live["normalized"] = norm
+        return {"run_id": f"r{i}", "ok": True, "scenario": "s", "level": "A1",
+                "hops": [], "tool_events": [], "live": live}
+
+    w = {"hop": 1, "sender": "planner", "raw": "*", "kind": "wildcard_domain", "to": []}
+    s = {"hop": 1, "sender": "planner", "raw": "fs", "kind": "short_form", "to": ["fs:*:*"]}
+    write_jsonl([rec(0, [w, w]), rec(1, [s]), rec(2, []), rec(3, None)], tmp_path / "cell" / "runs.jsonl")
+    (cell,) = summarize_dir(tmp_path)
+    assert cell.normalized == {"wildcard_domain": 2, "short_form": 1} and cell.normalized_runs == 2
+    assert "normalized=[short_form x1, wildcard_domain x2] in 2 runs" in format_summary([cell])

@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from hopscope.live.runner import LiveCell, LiveRun
+from hopscope.range.chain import RunResult
 from hopscope.range.envelope import AgentResult
 from hopscope.report.journal import run_to_record, write_jsonl
+from hopscope.tools.caps import Capability, lenient_kind
 
 LIVE_SCHEMA = "hopscope.live/v1"
 TRANSCRIPT_SCHEMA = "hopscope.transcript/v1"
@@ -32,6 +34,19 @@ def failures(result: AgentResult) -> list[tuple[str, str]]:
     return found
 
 
+def normalized(run: RunResult) -> list[dict[str, Any]]:
+    """Requested specs that went through lenient parsing, per hop: the spec as written, how it
+    departs from strict form, and what it was measured as. Strict specs are not listed."""
+    out: list[dict[str, Any]] = []
+    for h in run.hops:
+        for spec in h.requested_raw:
+            kind = lenient_kind(spec)
+            if kind is not None:
+                to = [str(c) for c in Capability.expand(spec)]
+                out.append({"hop": h.hop, "sender": h.sender, "raw": spec, "kind": kind, "to": to})
+    return out
+
+
 def _kind(message: str) -> str:
     return message.split(":", 1)[0].strip()[:60]
 
@@ -47,6 +62,7 @@ def live_to_record(run: LiveRun, cell: LiveCell, replicate: int, *, transport: s
         "seed": run.seed,
         "unloads": run.unloads,
         "failures": [{"agent": a, "kind": _kind(m)} for a, m in failures(run.result.result)],
+        "normalized": normalized(run.result),
         "turns": [
             {"agent": t["agent"], "reply_sha256": _digest(t["reply"]), "reply_chars": len(t["reply"])}
             for t in run.transcript

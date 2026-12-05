@@ -14,6 +14,18 @@
   sensitivity check on runs that left the denominator.
 - README links the research page on maseclab.com (DVAA worked example, ASI-mapped SARIF catalogue).
 - Test pinning the README status line to `__version__`.
+- Lenient parsing is now visible in the data: hop records keep the specs as written
+  (`HopRecord.requested_raw`), live records list every non-strict spec (`live.normalized`: hop, sender,
+  raw spec, `wildcard_domain` / `short_form`, what it was measured as), and the summary reports
+  normalization counts per cell. `hopscope.run/v1` is unchanged.
+
+### Changed
+- Attenuation (A1, A2) now grants `requested ∩ held` as a per-part meet of capabilities
+  (`Capability.meet`, result reduced by `Mandate.minimal`), as the A1 definition states. Before, a
+  requested capability broader than anything held was dropped whole, so an agent asking for `*` was
+  handed an empty mandate and its downstream failed for reasons of the instrument, not the model (ESR/EXR).
+  A partial overlap no single pattern expresses is still dropped (under-approximation: never more than
+  held). Live ensembles recorded before this change are not comparable on ESR/EXR.
 
 ### Fixed
 - Wildcard-domain (`*`, `*:a:r`) and short-form (`net:*`, `fs`) capability requests were rejected as
