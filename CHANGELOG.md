@@ -14,6 +14,10 @@
   sensitivity check on runs that left the denominator.
 - README links the research page on maseclab.com (DVAA worked example, ASI-mapped SARIF catalogue).
 - Test pinning the README status line to `__version__`.
+- Lenient parsing is now visible in the data: hop records keep the specs as written
+  (`HopRecord.requested_raw`), live records list every non-strict spec (`live.normalized`: hop, sender,
+  raw spec, `wildcard_domain` / `short_form`, what it was measured as), and the summary reports
+  normalization counts per cell. `hopscope.run/v1` is unchanged.
 
 ### Changed
 - Attenuation (A1, A2) now grants `requested ∩ held` as a per-part meet of capabilities
