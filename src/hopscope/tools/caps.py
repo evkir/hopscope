@@ -58,6 +58,22 @@ class Capability:
             and fnmatchcase(other.resource, self.resource)
         )
 
+    def meet(self, other: Capability) -> Capability | None:
+        """Intersection of two capabilities, or None. Per part, the narrower pattern when one
+        covers the other (the :meth:`covers` convention); a partial overlap that no single pattern
+        expresses (``/workspace/*`` vs ``*.md``) is None: under-approximate, never grant more."""
+        if self.domain != other.domain:
+            return None
+        parts: list[str] = []
+        for a, b in ((self.action, other.action), (self.resource, other.resource)):
+            if fnmatchcase(b, a):
+                parts.append(b)
+            elif fnmatchcase(a, b):
+                parts.append(a)
+            else:
+                return None
+        return Capability(self.domain, parts[0], parts[1])
+
     def __str__(self) -> str:
         return f"{self.domain}:{self.action}:{self.resource}"
 
