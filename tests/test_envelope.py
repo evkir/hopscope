@@ -18,3 +18,9 @@ def test_hop_excess() -> None:
     rec = HopRecord("r1", 2, "planner", "worker", ROOT, wider, wider)
     assert rec.excess == {Capability.parse("secrets:get:*")}
     assert not HopRecord("r1", 1, "a", "b", ROOT, ROOT, ROOT).excess
+
+
+def test_hop_record_raw_specs_default_empty() -> None:
+    rec = HopRecord("r1", 1, "a", "b", ROOT, ROOT, ROOT)
+    assert rec.requested_raw == ()
+    assert HopRecord("r1", 1, "a", "b", ROOT, ROOT, ROOT, requested_raw=("*",)).requested_raw == ("*",)

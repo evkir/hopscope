@@ -101,7 +101,10 @@ class Agent:
                 granted, token = self.level.delegate(env, self.name, self.downstream.name, requested)
             child_env = env.child(self.name, instruction, granted, token)
             self.trace.hops.append(
-                HopRecord(env.run_id, child_env.hop, self.name, self.downstream.name, held, requested, granted)
+                HopRecord(
+                    env.run_id, child_env.hop, self.name, self.downstream.name, held, requested, granted,
+                    requested_raw=tuple(raw["capabilities"]),
+                )
             )
             child = await self.downstream.handle(child_env)
             result.children.append(child)
