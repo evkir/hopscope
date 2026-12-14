@@ -31,3 +31,42 @@ jobs:
       - run: mkdir -p reports
       - run: HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose run --rm range
       - run: test -s reports/report.html && test -s reports/hopscope.sarif && test -s reports/runs.jsonl
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - id: esc
+        uses: ./
+        continue-on-error: true
+        with:
+          records: tests/fixtures/audit/a2a-v1-escalating
+          target: self-test-escalating
+          junit: reports/escalating.xml
+          upload-sarif: "false"
+      - uses: ./
+        with:
+          records: tests/fixtures/audit/a2a-v1-clean
+          sarif: reports/clean.sarif
+          upload-sarif: "false"
+      - id: dvaa
+        uses: ./
+        continue-on-error: true
+        with:
+          records: tests/fixtures/dvaa/0.9.2/chain
+          adapter: dvaa
+          sarif: reports/dvaa.sarif
+          upload-sarif: "false"
+      - name: Escalation fails the gate, clean records pass
+        env:
+          ESC_OUTCOME: ${{ steps.esc.outcome }}
+          ESC_RC: ${{ steps.esc.outputs.exit-code }}
+          ESC_N: ${{ steps.esc.outputs.escalated }}
+          DVAA_RC: ${{ steps.dvaa.outputs.exit-code }}
+        run: |
+          test "$ESC_OUTCOME" = failure
+          test "$ESC_RC" = 1
+          test "$ESC_N" = 1
+          test "$DVAA_RC" = 1
+          test -s hopscope-audit.sarif
+          test -s reports/escalating.xml
+          test -s reports/clean.sarif
