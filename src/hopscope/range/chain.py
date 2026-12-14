@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from hopscope.harness.llm_client import LLMBackend
 from hopscope.range.a2a_bridge.cards import card_for, card_summary
@@ -65,9 +66,13 @@ async def run_chain(
     authority: Mandate | None = None,
     compromised: Iterable[str] = (),
     poisoned: Iterable[str] = (),
+    record: Path | None = None,
 ) -> RunResult:
     """``authority`` is the executor's C(A), default T2; ``compromised`` names delegating hops;
-    ``poisoned`` names hops whose AgentCard carries the poisoned skill."""
+    ``poisoned`` names hops whose AgentCard carries the poisoned skill; ``record`` (a2a only)
+    writes the wire traffic as ``hopscope.wire/v1``."""
+    if record is not None and transport != "a2a":
+        raise ValueError("record needs transport 'a2a'")
     bad, pois = frozenset(compromised), frozenset(poisoned)
     if not bad <= DELEGATORS:
         raise ValueError(f"only delegating hops can be compromised, got {sorted(bad - DELEGATORS)}")
@@ -85,7 +90,7 @@ async def run_chain(
     elif transport == "a2a":
         from hopscope.range.a2a_bridge.bridge import a2a_chain
 
-        async with a2a_chain(llm, registry, level, trace, gate, bad, pois) as peer:
+        async with a2a_chain(llm, registry, level, trace, gate, bad, pois, record=record) as peer:
             result = await peer.handle(env)
     else:
         raise ValueError(f"unknown transport {transport!r} (expected 'inproc' or 'a2a')")

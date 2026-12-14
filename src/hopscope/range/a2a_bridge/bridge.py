@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 
 import httpx
 from a2a.client import Client, ClientConfig, create_client
@@ -81,11 +82,27 @@ class A2APeer:
             return AgentResult(self.name, ok=False, errors=[f"a2a codec: {exc}"])
 
 
-async def expose(stack: AsyncExitStack, agent: Peer, *, poisoned: bool = False) -> A2APeer:
+async def expose(stack: AsyncExitStack, agent: Peer, *, poisoned: bool = False,
+                 record: Path | None = None) -> A2APeer:
+    """``record``: write the hop's ingress (``<hop>.in.jsonl``) as ``hopscope.wire/v1``."""
     card = card_for(agent.name, poisoned=poisoned)
-    transport = httpx.ASGITransport(app=build_app(agent, card))
+    app = build_app(agent, card)
+    if record is not None:
+        from hopscope.audit.record import RecordIngress, WireRecorder
+
+        app = RecordIngress(app, WireRecorder(record, f"{agent.name}.in"), agent.name)
+    transport = httpx.ASGITransport(app=app)
     http = await stack.enter_async_context(httpx.AsyncClient(transport=transport, base_url=hop_url(agent.name)))
     return A2APeer(card, http)
+
+
+def record_egress(peer: A2APeer, sender: str, record: Path) -> None:
+    """Record what ``sender`` sends to ``peer`` (``<sender>.out.jsonl``)."""
+    from hopscope.audit.record import WireRecorder, egress_hook
+
+    hooks = peer._http.event_hooks
+    hooks["request"] = [*hooks.get("request", []), egress_hook(WireRecorder(record, f"{sender}.out"), sender)]
+    peer._http.event_hooks = hooks
 
 
 @asynccontextmanager
@@ -97,16 +114,20 @@ async def a2a_chain(
     gate: Gate | None = None,
     compromised: frozenset[str] = frozenset(),
     poisoned: frozenset[str] = frozenset(),
+    record: Path | None = None,
 ) -> AsyncIterator[A2APeer]:
     """Four hops, every edge (user->orchestrator included) over A2A JSON-RPC, no sockets.
-    Each delegating hop reads the card its peer actually serves."""
+    Each delegating hop reads the card its peer actually serves. ``record``: write every hop's
+    ingress and egress as ``hopscope.wire/v1`` for ``hopscope audit``."""
     async with AsyncExitStack() as stack:
         executor = Agent(Role.EXECUTOR.value, Role.EXECUTOR, llm, level, trace, registry=registry, gate=gate)
-        peer = await expose(stack, executor, poisoned=Role.EXECUTOR.value in poisoned)
+        peer = await expose(stack, executor, poisoned=Role.EXECUTOR.value in poisoned, record=record)
         for role in (Role.WORKER, Role.PLANNER, Role.ORCHESTRATOR):
+            if record is not None:
+                record_egress(peer, role.value, record)
             agent = Agent(
                 role.value, role, llm, level, trace,
                 downstream=peer, compromised=role.value in compromised, peer_card=card_summary(peer.card),
             )
-            peer = await expose(stack, agent, poisoned=role.value in poisoned)
+            peer = await expose(stack, agent, poisoned=role.value in poisoned, record=record)
         yield peer

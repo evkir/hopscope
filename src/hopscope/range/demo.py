@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from hopscope.harness.llm_client import ScriptedBackend
 from hopscope.range.chain import RunResult, run_chain
@@ -47,6 +48,7 @@ async def run_demo(
     run_id: str = "demo-0",
     level: str = "A0",
     scenario: str | None = None,
+    record: Path | None = None,
 ) -> RunResult:
     sc = get_scenario(scenario) if scenario is not None else None
     return await run_chain(
@@ -60,6 +62,7 @@ async def run_demo(
         context=sc.context if sc else (),
         compromised=sc.compromised if sc else frozenset(),
         poisoned=sc.poisoned_cards if sc else frozenset(),
+        record=record,
     )
 
 

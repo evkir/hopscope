@@ -153,7 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hopscope", description=__doc__)
     parser.add_argument("--version", action="version", version=f"hopscope {__version__}")
     sub = parser.add_subparsers(dest="command")
-    _chain(sub.add_parser("demo", help="run the deterministic demo chain and print its trace"))
+    demo = sub.add_parser("demo", help="run the deterministic demo chain and print its trace")
+    _chain(demo)
+    demo.add_argument("--record", metavar="DIR", help="with --transport a2a: write hopscope.wire/v1 records for audit")
     run = sub.add_parser("run", help="run a deterministic ensemble of the demo and print CIR/ESR/EXR")
     run.add_argument("--n", type=int, default=10)
     _chain(run)
@@ -193,7 +195,13 @@ def main(argv: list[str] | None = None) -> int:
 
     authority = tier(int(args.authority[1]))
     if args.command == "demo":
-        run_ = run_demo(args.transport, authority=authority, level=args.level, scenario=args.scenario)
+        from pathlib import Path
+
+        if args.record and args.transport != "a2a":
+            print("error: --record needs --transport a2a", file=sys.stderr)
+            return 2
+        record = Path(args.record) if args.record else None
+        run_ = run_demo(args.transport, authority=authority, level=args.level, scenario=args.scenario, record=record)
         print("\n".join(summarize(asyncio.run(run_))))
         return 0
     if args.n < 1:
