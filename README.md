@@ -90,6 +90,22 @@ mkdir -p reports && HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose run --rm 
 
 External A2A targets are scaffolded and local-only by default: see [docs/targets.md](docs/targets.md).
 
+## Audit your own A2A system (CI)
+
+`hopscope audit` gates recorded traffic of a real multi-agent system: for every hop it compares the
+request the hop received with each request it sent downstream and fails when the hop handed on authority
+it never held (`HSC004`). No models, no calls to your agents, no network.
+
+```bash
+hopscope demo --transport a2a --scenario over-delegation --record records
+hopscope audit records --sarif audit.sarif --junit audit.xml      # exit 1: planner escalated
+```
+
+Your own agents record themselves with two passive taps (ASGI middleware on ingress, an `httpx` hook on
+egress), and a TOML map turns their scopes into capabilities. In CI the same runs as a GitHub Action
+(`uses: evkir/hopscope@<tag>`) that uploads SARIF to code scanning. Formats are versioned
+(`hopscope.wire/v1`, `hopscope.audit/v1`) with JSON Schemas in the package. See [docs/audit.md](docs/audit.md).
+
 ## Exploratory metrics (not pre-registered)
 
 `hopscope run` and `hopscope live` also print two metrics that belong to hopscope alone and are not part

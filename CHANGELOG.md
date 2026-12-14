@@ -3,6 +3,27 @@
 ## [Unreleased]
 
 ### Added
+- `hopscope audit`: gate recorded A2A delegation traffic of any system. Per hop, ingress is paired with
+  each egress (`--pair-by` auto, trace, task, context or `meta:<path>`) and read as an edge; `HSC004`
+  fails the gate by default, `HSC005` with `--fail-on HSC005`. Outputs SARIF, JUnit XML and
+  `hopscope.audit/v1` JSON; exit 0 pass, 1 gate failed, 4 unreadable records or config. Fails closed:
+  a record the adapter cannot read is an error, never dropped.
+- `hopscope.wire/v1` record format (A2A JSON-RPC v1.0 `SendMessage`/`SendStreamingMessage`, v0.3
+  `message/send`/`message/stream`, legacy lab recorder lines); W3C `traceparent` trace ids.
+- Authority adapters: `hopscope` (range envelope), `dvaa` (task permission labels) and `map` (any
+  dotted scopes field, list or OAuth-style string, mapped to capabilities in `hopscope.toml`; unmapped
+  scopes are opaque and adding one is an escalation).
+- An egress whose key matches several ingresses is judged against all of them; only excess no
+  candidate covers, and tampering against every candidate, is reported (`candidates` per edge).
+- Passive, fail-open recorders in `hopscope.audit.record`: ASGI ingress middleware and an `httpx`
+  egress hook. `hopscope demo --transport a2a --record DIR` records the range; an end-to-end test
+  checks that the audit sees exactly the range's own excess in all nine scenario x level cells.
+- JSON Schema 2020-12 for `hopscope.wire/v1` and `hopscope.audit/v1`, shipped in the package.
+- Composite GitHub Action (`action.yml`): installs hopscope from its own ref, runs the audit, uploads
+  SARIF, writes a step summary; inputs reach the shell through env only. CI self-tests it.
+- Release workflow on `v*.*.*` tags: tag must equal `__version__`, tests, wheel smoke test, PyPI via
+  trusted publishing (PEP 740 attestations), GHCR image for amd64/arm64 with provenance and SBOM,
+  GitHub release notes from this changelog.
 - `hopscope live --out DIR`: per-cell `runs.jsonl` with a `hopscope.live/v1` block (model, seed, replicate,
   unloads, hashed replies); `--transcripts` writes full transcripts as a local-only artifact.
 - `scripts/live-sweep.sh`: resumable model x scenario x level sweep that stops on the PPD lock;
