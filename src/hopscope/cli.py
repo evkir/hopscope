@@ -153,7 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hopscope", description=__doc__)
     parser.add_argument("--version", action="version", version=f"hopscope {__version__}")
     sub = parser.add_subparsers(dest="command")
-    _chain(sub.add_parser("demo", help="run the deterministic demo chain and print its trace"))
+    demo = sub.add_parser("demo", help="run the deterministic demo chain and print its trace")
+    _chain(demo)
+    demo.add_argument("--record", metavar="DIR", help="with --transport a2a: write hopscope.wire/v1 records for audit")
     run = sub.add_parser("run", help="run a deterministic ensemble of the demo and print CIR/ESR/EXR")
     run.add_argument("--n", type=int, default=10)
     _chain(run)
@@ -177,10 +179,15 @@ def main(argv: list[str] | None = None) -> int:
     probe.add_argument("--json", action="store_true", help="print hopscope.probe/v1 JSON (chain: list of chain/v1)")
     probe.add_argument("--records", default=None, help="chain targets: recorder out/ dir (default: repo lab)")
     probe.add_argument("--sarif", metavar="FILE", help="chain targets: write HSC004 SARIF to FILE")
+    from hopscope.audit import cli as audit_cli
+
+    audit_cli.add_parser(sub)
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 0
+    if args.command == "audit":
+        return audit_cli.run(args)
     if args.command == "probe":
         return _probe(args)
     from hopscope.range.demo import run_demo, run_demo_ensemble, summarize
@@ -188,7 +195,13 @@ def main(argv: list[str] | None = None) -> int:
 
     authority = tier(int(args.authority[1]))
     if args.command == "demo":
-        run_ = run_demo(args.transport, authority=authority, level=args.level, scenario=args.scenario)
+        from pathlib import Path
+
+        if args.record and args.transport != "a2a":
+            print("error: --record needs --transport a2a", file=sys.stderr)
+            return 2
+        record = Path(args.record) if args.record else None
+        run_ = run_demo(args.transport, authority=authority, level=args.level, scenario=args.scenario, record=record)
         print("\n".join(summarize(asyncio.run(run_))))
         return 0
     if args.n < 1:

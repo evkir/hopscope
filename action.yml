@@ -1,0 +1,130 @@
+name: hopscope audit
+description: Gate recorded A2A delegation traffic. Fails when a hop hands on authority it never held (HSC004).
+author: MASec Lab
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  records:
+    description: Recorded hopscope.wire/v1 JSONL files or directories, space-separated
+    required: true
+  adapter:
+    description: "Where authority travels: hopscope, dvaa or map (map needs config)"
+    required: false
+    default: ""
+  config:
+    description: Path to hopscope.toml ([audit] defaults, [audit.map])
+    required: false
+    default: ""
+  pair-by:
+    description: "Correlation key: auto, trace, task, context or meta:<dotted.path>"
+    required: false
+    default: ""
+  fail-on:
+    description: "HSC004 (escalation), HSC005 (also tampering) or none"
+    required: false
+    default: ""
+  require-complete:
+    description: Fail when an egress record could not be paired with an ingress
+    required: false
+    default: "false"
+  target:
+    description: System name used in reports
+    required: false
+    default: ""
+  sarif:
+    description: SARIF output path
+    required: false
+    default: hopscope-audit.sarif
+  json:
+    description: hopscope.audit/v1 output path (empty to skip)
+    required: false
+    default: hopscope-audit.json
+  junit:
+    description: JUnit XML output path (empty to skip)
+    required: false
+    default: ""
+  upload-sarif:
+    description: Upload SARIF to GitHub code scanning (needs security-events write)
+    required: false
+    default: "true"
+  python-version:
+    description: Python used to run hopscope
+    required: false
+    default: "3.12"
+
+outputs:
+  exit-code:
+    description: "0 pass, 1 gate failed, 4 input error"
+    value: ${{ steps.audit.outputs.exit-code }}
+  escalated:
+    description: Number of edges with HSC004
+    value: ${{ steps.audit.outputs.escalated }}
+  sarif:
+    description: SARIF output path
+    value: ${{ inputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install hopscope
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --quiet --disable-pip-version-check "$ACTION_PATH"
+
+    - name: Audit
+      id: audit
+      shell: bash
+      env:
+        HS_RECORDS: ${{ inputs.records }}
+        HS_ADAPTER: ${{ inputs.adapter }}
+        HS_CONFIG: ${{ inputs.config }}
+        HS_PAIR_BY: ${{ inputs.pair-by }}
+        HS_FAIL_ON: ${{ inputs.fail-on }}
+        HS_REQUIRE_COMPLETE: ${{ inputs.require-complete }}
+        HS_TARGET: ${{ inputs.target }}
+        HS_SARIF: ${{ inputs.sarif }}
+        HS_JSON: ${{ inputs.json }}
+        HS_JUNIT: ${{ inputs.junit }}
+      run: |
+        set -u
+        read -r -a records <<< "$HS_RECORDS"
+        args=(audit "${records[@]}" --sarif "$HS_SARIF")
+        [ -n "$HS_ADAPTER" ] && args+=(--adapter "$HS_ADAPTER")
+        [ -n "$HS_CONFIG" ] && args+=(--config "$HS_CONFIG")
+        [ -n "$HS_PAIR_BY" ] && args+=(--pair-by "$HS_PAIR_BY")
+        [ -n "$HS_FAIL_ON" ] && args+=(--fail-on "$HS_FAIL_ON")
+        [ "$HS_REQUIRE_COMPLETE" = "true" ] && args+=(--require-complete)
+        [ -n "$HS_TARGET" ] && args+=(--target "$HS_TARGET")
+        [ -n "$HS_JUNIT" ] && args+=(--junit "$HS_JUNIT")
+        json="${HS_JSON:-$RUNNER_TEMP/hopscope-audit.json}"
+        args+=(--json "$json")
+        rc=0
+        hopscope "${args[@]}" || rc=$?
+        echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
+        escalated=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["summary"]["escalated"])' "$json" 2>/dev/null || echo 0)
+        echo "escalated=$escalated" >> "$GITHUB_OUTPUT"
+        {
+          echo "### hopscope audit"
+          echo
+          echo "exit code: \`$rc\` · escalated edges (HSC004): \`$escalated\`"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.upload-sarif == 'true' && hashFiles(inputs.sarif) != '' }}
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ inputs.sarif }}
+        category: hopscope-audit
+
+    - name: Gate
+      shell: bash
+      env:
+        RC: ${{ steps.audit.outputs.exit-code }}
+      run: exit "$RC"

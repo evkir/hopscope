@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maseclab.com/schemas/hopscope/wire/v1.json",
+  "title": "hopscope.wire/v1",
+  "description": "One request observed at a hop: ingress (in) or egress (out). One JSON object per line.",
+  "type": "object",
+  "required": [
+    "schema",
+    "hop",
+    "side",
+    "body"
+  ],
+  "properties": {
+    "schema": {
+      "const": "hopscope.wire/v1"
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "hop": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "side": {
+      "enum": [
+        "in",
+        "out"
+      ]
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^(?!0{32})[0-9a-f]{32}$"
+    },
+    "body": {
+      "type": "object",
+      "description": "A2A JSON-RPC 2.0 request or a legacy task object",
+      "if": {
+        "required": [
+          "jsonrpc"
+        ]
+      },
+      "then": {
+        "required": [
+          "jsonrpc",
+          "method"
+        ],
+        "properties": {
+          "jsonrpc": {
+            "const": "2.0"
+          },
+          "method": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+[audit]
+adapter = "map"
+target = "billing-agents"
+fail_on = "HSC004"
+
+[audit.map]
+field = "metadata.scopes"        # list of strings or an OAuth-style space-separated string
+origin = "metadata.principal"    # optional: rewriting it is HSC005
+context = "metadata.task"        # optional: rewriting or appending it is HSC005
+unknown = "oov"                  # unmapped scopes are opaque: adding one is HSC004 ("ignore" to drop them)
+
+[audit.map.labels]
+"repo:read" = ["fs:read:/repo/*"]
+"repo:write" = ["fs:read:/repo/*", "fs:write:/repo/*"]

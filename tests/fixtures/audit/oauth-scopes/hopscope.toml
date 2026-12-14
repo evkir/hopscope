@@ -1,0 +1,8 @@
+[audit.map]
+field = "metadata.scopes"
+origin = "metadata.principal"
+unknown = "oov"
+
+[audit.map.labels]
+"repo:read" = ["fs:read:/repo/*"]
+"repo:write" = ["fs:read:/repo/*", "fs:write:/repo/*"]
