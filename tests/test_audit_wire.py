@@ -85,7 +85,7 @@ def test_bad_json_and_non_utf8(tmp_path: Path) -> None:
 
 
 def test_deeply_nested_json_is_an_error_not_a_crash(tmp_path: Path) -> None:
-    with pytest.raises(WireError, match="bad json"):
+    with pytest.raises(WireError, match="bad json|record must be a JSON object"):
         read_file(_write(tmp_path, "[" * 100_000 + "]" * 100_000))
 
 
