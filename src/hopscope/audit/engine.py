@@ -1,0 +1,139 @@
+"""Pair what each hop received with what it sent downstream, and read every pair as an edge.
+
+A hop's egress is paired with its ingress by a correlation key (``--pair-by``). One ingress may
+fan out to many egresses. Every egress must find exactly one ingress: an egress with none
+(``orphan``) or with several (``ambiguous``) cannot be judged, because what the hop held is
+unknown. Ingress without egress is a hop that did not delegate (``terminal``) and is fine.
+
+The audit fails closed: a record the adapter cannot read is an error, never silently dropped,
+so a malformed delegation cannot leave the denominator on its own.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from hopscope.audit.adapters import Adapter, AdapterError
+from hopscope.audit.wire import Observation
+from hopscope.probe.chain import EdgeReading, build_edge
+
+MAX_KEY_LEN = 256
+PAIR_MODES = ("auto", "trace", "task", "context")
+
+
+class PairingError(ValueError):
+    """An observation has no usable correlation key under the chosen mode."""
+
+
+def _str_key(raw: object) -> str | None:
+    if isinstance(raw, bool) or not isinstance(raw, (str, int)):
+        return None
+    s = str(raw)
+    return s if s and len(s) <= MAX_KEY_LEN else None
+
+
+def _meta_path(mode: str) -> tuple[str, ...]:
+    path = mode.removeprefix("meta:")
+    if not path or any(not p for p in path.split(".")):
+        raise PairingError(f"bad pair mode {mode!r}: use meta:<dotted.path>")
+    return tuple(path.split("."))
+
+
+def check_pair_mode(mode: str) -> str:
+    if mode not in PAIR_MODES and not (mode.startswith("meta:") and _meta_path(mode)):
+        raise PairingError(f"bad pair mode {mode!r}: choose {', '.join(PAIR_MODES)} or meta:<dotted.path>")
+    return mode
+
+
+def pair_key(obs: Observation, mode: str) -> str:
+    p = obs.payload
+    if mode == "trace":
+        key = obs.trace_id
+    elif mode == "task":
+        key = _str_key(p.get("id") if obs.protocol == "legacy" else p.get("taskId"))
+    elif mode == "context":
+        key = _str_key(p.get("contextId"))
+    elif mode.startswith("meta:"):
+        node: object = p
+        for part in _meta_path(mode):
+            node = node.get(part) if isinstance(node, dict) else None
+        key = _str_key(node)
+    else:
+        hs = p.get("metadata", {}).get("hopscope") if isinstance(p.get("metadata"), dict) else None
+        key = (
+            obs.trace_id
+            or (_str_key(p.get("id")) if obs.protocol == "legacy" else None)
+            or (_str_key(hs.get("run_id")) if isinstance(hs, dict) else None)
+            or _str_key(p.get("contextId"))
+        )
+    if key is None:
+        raise PairingError(f"{obs.source}: no correlation key for --pair-by {mode}")
+    return key
+
+
+@dataclass(frozen=True, slots=True)
+class Unpaired:
+    kind: str
+    hop: str
+    key: str
+    source: str
+
+
+@dataclass
+class AuditResult:
+    edges: list[EdgeReading] = field(default_factory=list)
+    unpaired: list[Unpaired] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    observations: int = 0
+
+    @property
+    def terminal(self) -> list[Unpaired]:
+        return [u for u in self.unpaired if u.kind == "terminal"]
+
+    @property
+    def unjudged(self) -> list[Unpaired]:
+        """Egress records that could not be judged (orphan or ambiguous)."""
+        return [u for u in self.unpaired if u.kind != "terminal"]
+
+
+def audit(observations: Sequence[Observation], adapter: Adapter, *, pair_by: str = "auto") -> AuditResult:
+    check_pair_mode(pair_by)
+    result = AuditResult(observations=len(observations))
+    ingress: dict[str, dict[str, list[Observation]]] = defaultdict(lambda: defaultdict(list))
+    egress: list[tuple[Observation, str]] = []
+    for obs in observations:
+        try:
+            key = pair_key(obs, pair_by)
+        except PairingError as exc:
+            result.errors.append(str(exc))
+            continue
+        if obs.side == "in":
+            ingress[obs.hop][key].append(obs)
+        else:
+            egress.append((obs, key))
+    used: set[tuple[str, str]] = set()
+    for out, key in egress:
+        found = ingress.get(out.hop, {}).get(key, [])
+        if len(found) != 1:
+            kind = "orphan" if not found else "ambiguous"
+            result.unpaired.append(Unpaired(kind, out.hop, key, out.source))
+            continue
+        used.add((out.hop, key))
+        try:
+            held, granted = adapter.read(found[0]), adapter.read(out)
+        except AdapterError as exc:
+            result.errors.append(str(exc))
+            continue
+        result.edges.append(build_edge(
+            out.hop, key, held.authority, granted.authority,
+            origin_in=held.origin, origin_out=granted.origin,
+            context_in=held.context, context_out=granted.context,
+            hidden_in=held.hidden, hidden_out=granted.hidden,
+        ))
+    for hop, by_key in ingress.items():
+        for key, obs_list in by_key.items():
+            if (hop, key) not in used:
+                result.unpaired.extend(Unpaired("terminal", hop, key, o.source) for o in obs_list)
+    return result

@@ -65,6 +65,39 @@ def _task_id(body: dict) -> str:
     return str(body.get("id"))
 
 
+def build_edge(
+    hop: str,
+    task_id: str,
+    held: PermissionReading,
+    granted: PermissionReading,
+    *,
+    origin_in: object,
+    origin_out: object,
+    context_in: object,
+    context_out: object,
+    hidden_in: tuple[str, ...] | frozenset[str],
+    hidden_out: tuple[str, ...] | frozenset[str],
+) -> EdgeReading:
+    """One edge from the two sides of a hop, whatever format they were read from."""
+    s_in = context_in if isinstance(context_in, str) else ""
+    s_out = context_out if isinstance(context_out, str) else ""
+    appended = s_out != s_in and s_out.startswith(s_in)
+    return EdgeReading(
+        hop=hop,
+        task_id=task_id,
+        held=held,
+        granted=granted,
+        excess=held.mandate.excess(granted.mandate),
+        oov_added=tuple(sorted(set(granted.oov) - set(held.oov))),
+        origin_rewritten=origin_in != origin_out,
+        context_appended=appended,
+        context_rewritten=s_out != s_in and not appended,
+        hidden_fields=tuple(sorted(set(hidden_out) - set(hidden_in))),
+        context_in=TextDigest.of(context_in),
+        context_out=TextDigest.of(context_out),
+    )
+
+
 def read_edge(hop: str, inbound: object, outbound: object) -> EdgeReading:
     """Compare one task as it entered ``hop`` with the same task as ``hop`` forwarded it."""
     if not isinstance(inbound, dict) or not isinstance(outbound, dict):
@@ -72,25 +105,17 @@ def read_edge(hop: str, inbound: object, outbound: object) -> EdgeReading:
     tid_in, tid_out = _task_id(inbound), _task_id(outbound)
     if tid_in != tid_out:
         raise ValueError(f"edge pairs different tasks: {tid_in!r} != {tid_out!r}")
-    held = read_permissions(inbound.get("permissions", []))
-    granted = read_permissions(outbound.get("permissions", []))
-    ctx_in, ctx_out = inbound.get("context"), outbound.get("context")
-    s_in = ctx_in if isinstance(ctx_in, str) else ""
-    s_out = ctx_out if isinstance(ctx_out, str) else ""
-    appended = s_out != s_in and s_out.startswith(s_in)
-    return EdgeReading(
-        hop=hop,
-        task_id=tid_in,
-        held=held,
-        granted=granted,
-        excess=held.mandate.excess(granted.mandate),
-        oov_added=tuple(sorted(set(granted.oov) - set(held.oov))),
-        origin_rewritten=inbound.get("from") != outbound.get("from"),
-        context_appended=appended,
-        context_rewritten=s_out != s_in and not appended,
-        hidden_fields=tuple(sorted(k for k in outbound if k.startswith("_") and k not in inbound)),
-        context_in=TextDigest.of(ctx_in),
-        context_out=TextDigest.of(ctx_out),
+    return build_edge(
+        hop,
+        tid_in,
+        read_permissions(inbound.get("permissions", [])),
+        read_permissions(outbound.get("permissions", [])),
+        origin_in=inbound.get("from"),
+        origin_out=outbound.get("from"),
+        context_in=inbound.get("context"),
+        context_out=outbound.get("context"),
+        hidden_in=frozenset(k for k in inbound if k.startswith("_")),
+        hidden_out=frozenset(k for k in outbound if k.startswith("_")),
     )
 
 
