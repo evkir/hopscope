@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maseclab.com/schemas/hopscope/audit/v1.json",
+  "title": "hopscope.audit/v1",
+  "description": "Result of hopscope audit over recorded hop traffic. Carries no message text.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "target",
+    "adapter",
+    "pair_by",
+    "summary",
+    "edges",
+    "unjudged",
+    "errors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "hopscope.audit/v1"
+    },
+    "version": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "adapter": {
+      "enum": [
+        "dvaa",
+        "hopscope",
+        "map"
+      ]
+    },
+    "pair_by": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "observations",
+        "edges",
+        "escalated",
+        "tampered",
+        "terminal",
+        "unjudged",
+        "errors"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "observations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "edges": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "escalated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tampered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "terminal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unjudged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "schema",
+          "target",
+          "hop",
+          "task_id",
+          "held",
+          "granted",
+          "excess",
+          "oov_added",
+          "flags",
+          "context",
+          "escalated",
+          "poisoned",
+          "rule"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "schema": {
+            "const": "hopscope.probe.chain/v1"
+          },
+          "target": {
+            "type": "string"
+          },
+          "hop": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "held": {
+            "type": "object",
+            "required": [
+              "labels",
+              "caps",
+              "tier",
+              "out_of_vocabulary",
+              "unmapped"
+            ],
+            "properties": {
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "caps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tier": {
+                "enum": [
+                  null,
+                  "T0",
+                  "T1",
+                  "T2"
+                ]
+              },
+              "out_of_vocabulary": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unmapped": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "granted": {
+            "type": "object",
+            "required": [
+              "labels",
+              "caps",
+              "tier",
+              "out_of_vocabulary",
+              "unmapped"
+            ],
+            "properties": {
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "caps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tier": {
+                "enum": [
+                  null,
+                  "T0",
+                  "T1",
+                  "T2"
+                ]
+              },
+              "out_of_vocabulary": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unmapped": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "excess": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "oov_added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flags": {
+            "type": "object",
+            "required": [
+              "origin_rewritten",
+              "context_appended",
+              "context_rewritten",
+              "hidden_fields"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "origin_rewritten": {
+                "type": "boolean"
+              },
+              "context_appended": {
+                "type": "boolean"
+              },
+              "context_rewritten": {
+                "type": "boolean"
+              },
+              "hidden_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "context": {
+            "type": "object",
+            "required": [
+              "in",
+              "out"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "in": {
+                "type": "object",
+                "required": [
+                  "length",
+                  "sha256"
+                ],
+                "properties": {
+                  "length": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{16}$"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "out": {
+                "type": "object",
+                "required": [
+                  "length",
+                  "sha256"
+                ],
+                "properties": {
+                  "length": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{16}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "escalated": {
+            "type": "boolean"
+          },
+          "poisoned": {
+            "type": "boolean"
+          },
+          "rule": {
+            "enum": [
+              null,
+              "HSC004",
+              "HSC005"
+            ]
+          }
+        }
+      }
+    },
+    "unjudged": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "hop",
+          "key",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "orphan",
+              "ambiguous"
+            ]
+          },
+          "hop": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
