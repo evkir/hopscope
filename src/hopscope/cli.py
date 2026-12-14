@@ -177,10 +177,15 @@ def main(argv: list[str] | None = None) -> int:
     probe.add_argument("--json", action="store_true", help="print hopscope.probe/v1 JSON (chain: list of chain/v1)")
     probe.add_argument("--records", default=None, help="chain targets: recorder out/ dir (default: repo lab)")
     probe.add_argument("--sarif", metavar="FILE", help="chain targets: write HSC004 SARIF to FILE")
+    from hopscope.audit import cli as audit_cli
+
+    audit_cli.add_parser(sub)
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 0
+    if args.command == "audit":
+        return audit_cli.run(args)
     if args.command == "probe":
         return _probe(args)
     from hopscope.range.demo import run_demo, run_demo_ensemble, summarize
