@@ -1,9 +1,12 @@
 """Pair what each hop received with what it sent downstream, and read every pair as an edge.
 
 A hop's egress is paired with its ingress by a correlation key (``--pair-by``). One ingress may
-fan out to many egresses. Every egress must find exactly one ingress: an egress with none
-(``orphan``) or with several (``ambiguous``) cannot be judged, because what the hop held is
-unknown. Ingress without egress is a hop that did not delegate (``terminal``) and is fine.
+fan out to many egresses. An egress with no ingress (``orphan``) cannot be judged: what the hop
+held is unknown. An egress whose key matches several ingresses (a hop that received more than
+one task under the same key) is judged against every candidate, and only what holds against all
+of them is reported: excess not covered by any candidate, tampering against each one. A fan-out
+can therefore hide nothing it would show with exact pairing, and it never invents a finding.
+Ingress without egress is a hop that did not delegate (``terminal``) and is fine.
 
 The audit fails closed: a record the adapter cannot read is an error, never silently dropped,
 so a malformed delegation cannot leave the denominator on its own.
@@ -13,9 +16,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from hopscope.audit.adapters import Adapter, AdapterError
+from hopscope.audit.adapters import Adapter, AdapterError, HopSide
 from hopscope.audit.wire import Observation
 from hopscope.probe.chain import EdgeReading, build_edge
 
@@ -87,6 +90,8 @@ class AuditResult:
     unpaired: list[Unpaired] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     observations: int = 0
+    #: Number of candidate ingresses each edge was judged against (1: exact pairing).
+    candidates: list[int] = field(default_factory=list)
 
     @property
     def terminal(self) -> list[Unpaired]:
@@ -116,24 +121,48 @@ def audit(observations: Sequence[Observation], adapter: Adapter, *, pair_by: str
     used: set[tuple[str, str]] = set()
     for out, key in egress:
         found = ingress.get(out.hop, {}).get(key, [])
-        if len(found) != 1:
-            kind = "orphan" if not found else "ambiguous"
-            result.unpaired.append(Unpaired(kind, out.hop, key, out.source))
+        if not found:
+            result.unpaired.append(Unpaired("orphan", out.hop, key, out.source))
             continue
         used.add((out.hop, key))
         try:
-            held, granted = adapter.read(found[0]), adapter.read(out)
+            granted = adapter.read(out)
+            held = [adapter.read(o) for o in found]
         except AdapterError as exc:
             result.errors.append(str(exc))
             continue
-        result.edges.append(build_edge(
-            out.hop, key, held.authority, granted.authority,
-            origin_in=held.origin, origin_out=granted.origin,
-            context_in=held.context, context_out=granted.context,
-            hidden_in=held.hidden, hidden_out=granted.hidden,
-        ))
+        result.edges.append(_judge(out.hop, key, held, granted))
+        result.candidates.append(len(held))
     for hop, by_key in ingress.items():
         for key, obs_list in by_key.items():
             if (hop, key) not in used:
                 result.unpaired.extend(Unpaired("terminal", hop, key, o.source) for o in obs_list)
     return result
+
+
+def _edge(hop: str, key: str, held: HopSide, granted: HopSide) -> EdgeReading:
+    return build_edge(
+        hop, key, held.authority, granted.authority,
+        origin_in=held.origin, origin_out=granted.origin,
+        context_in=held.context, context_out=granted.context,
+        hidden_in=held.hidden, hidden_out=granted.hidden,
+    )
+
+
+def _judge(hop: str, key: str, candidates: Sequence[HopSide], granted: HopSide) -> EdgeReading:
+    """Edge against one ingress, or what holds against every candidate when there are several.
+
+    The reported ``held`` is the candidate leaving the least excess (ties: the first recorded)."""
+    edges = [_edge(hop, key, h, granted) for h in candidates]
+    if len(edges) == 1:
+        return edges[0]
+    best = min(edges, key=lambda e: (len(e.excess) + len(e.oov_added), edges.index(e)))
+    return replace(
+        best,
+        excess=frozenset.intersection(*(e.excess for e in edges)),
+        oov_added=tuple(sorted(set.intersection(*(set(e.oov_added) for e in edges)))),
+        origin_rewritten=all(e.origin_rewritten for e in edges),
+        context_appended=all(e.context_appended for e in edges),
+        context_rewritten=all(e.context_rewritten for e in edges) and not all(e.context_appended for e in edges),
+        hidden_fields=tuple(sorted(set.intersection(*(set(e.hidden_fields) for e in edges)))),
+    )

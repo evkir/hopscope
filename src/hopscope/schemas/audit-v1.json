@@ -96,7 +96,8 @@
           "context",
           "escalated",
           "poisoned",
-          "rule"
+          "rule",
+          "candidates"
         ],
         "additionalProperties": false,
         "properties": {
@@ -297,6 +298,11 @@
               "HSC004",
               "HSC005"
             ]
+          },
+          "candidates": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "ingress records the edge was judged against; >1: only findings holding against all of them"
           }
         }
       }
@@ -315,8 +321,7 @@
         "properties": {
           "kind": {
             "enum": [
-              "orphan",
-              "ambiguous"
+              "orphan"
             ]
           },
           "hop": {

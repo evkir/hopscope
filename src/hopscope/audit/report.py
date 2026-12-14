@@ -50,7 +50,8 @@ def to_dict(r: AuditResult, *, version: str, adapter: str, pair_by: str, target:
         "adapter": adapter,
         "pair_by": pair_by,
         "summary": summary(r),
-        "edges": [{**edge_to_dict(e, target=target), "rule": rule_of(e)} for e in r.edges],
+        "edges": [{**edge_to_dict(e, target=target), "rule": rule_of(e), "candidates": n}
+                  for e, n in zip(r.edges, r.candidates or [1] * len(r.edges), strict=True)],
         "unjudged": [{"kind": u.kind, "hop": u.hop, "key": u.key, "source": u.source} for u in r.unjudged],
         "errors": list(r.errors),
     }

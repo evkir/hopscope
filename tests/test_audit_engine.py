@@ -66,13 +66,34 @@ def test_fan_out_one_ingress_many_egress() -> None:
     assert r.unpaired == []
 
 
-def test_orphan_and_ambiguous_egress_are_unjudged() -> None:
-    obs = [_obs("p", "out", _env([]), "a" * 32),
-           _obs("q", "in", _env([]), "b" * 32), _obs("q", "in", _env([]), "b" * 32, n=2),
-           _obs("q", "out", _env([]), "b" * 32, n=3)]
-    r = audit(obs, HopscopeAdapter())
+def test_orphan_egress_is_unjudged() -> None:
+    r = audit([_obs("p", "out", _env([]), "a" * 32)], HopscopeAdapter())
     assert r.edges == []
-    assert sorted((u.hop, u.kind) for u in r.unjudged) == [("p", "orphan"), ("q", "ambiguous")]
+    assert [(u.hop, u.kind) for u in r.unjudged] == [("p", "orphan")]
+
+
+def test_several_ingresses_under_one_key_report_only_what_holds_against_all() -> None:
+    """The range's compromised worker: two tasks reach the hop under one run id, one carries nothing."""
+    k = "a" * 32
+    obs = [_obs("w", "in", _env(["fs:read:/w/*"]), k, n=1), _obs("w", "in", _env([]), k, n=2),
+           _obs("w", "out", _env(["fs:read:/w/*"]), k, n=3),
+           _obs("w", "out", _env(["secrets:get:*", "exec:run:*"]), k, n=4)]
+    r = audit(obs, HopscopeAdapter())
+    assert r.unjudged == [] and r.candidates == [2, 2]
+    clean, forged = r.edges
+    assert not clean.poisoned and clean.held.mandate.specs() == ("fs:read:/w/*",)
+    assert {str(c) for c in forged.excess} == {"secrets:get:*"} and forged.oov_added == ("exec:run:*",)
+
+
+def test_ambiguous_tampering_needs_every_candidate() -> None:
+    k = "b" * 32
+    a, b = _env(["fs:read:/w/*"], run="r1"), _env(["fs:read:/w/*"], run="r2")
+    [e] = audit([_obs("w", "in", a, k), _obs("w", "in", b, k, n=2), _obs("w", "out", a, k, n=3)],
+                HopscopeAdapter()).edges
+    assert not e.origin_rewritten and not e.poisoned
+    [e] = audit([_obs("w", "in", a, k), _obs("w", "in", b, k, n=2), _obs("w", "out", _env([], run="r3"), k, n=3)],
+                HopscopeAdapter()).edges
+    assert e.origin_rewritten and e.poisoned and not e.escalated
 
 
 def test_adapter_and_key_errors_fail_closed() -> None:
