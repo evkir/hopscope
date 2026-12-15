@@ -199,7 +199,7 @@ The action installs hopscope from the ref it runs at, writes SARIF and uploads i
 `hopscope-audit` is the audit alone, with the same options and exit codes as `hopscope audit`:
 
 ```bash
-uvx --from hopscope hopscope-audit records/ --config hopscope.toml
+uvx --from git+https://github.com/evkir/hopscope hopscope-audit records/ --config hopscope.toml
 ```
 
 As a [pre-commit](https://pre-commit.com) hook it runs when recorded `*.jsonl` files change. Name the

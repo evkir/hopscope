@@ -102,10 +102,10 @@ hop's token derives from the one it received (`HSC006`) and that the claim says 
 (`HSC007`). No models, no calls to your agents, no network.
 
 ```bash
-pip install hopscope
+pip install git+https://github.com/evkir/hopscope
 hopscope demo --transport a2a --scenario over-delegation --record records
 hopscope audit records --sarif audit.sarif --junit audit.xml      # exit 1: planner escalated
-uvx --from hopscope hopscope-audit records                        # same audit, nothing installed
+uvx --from git+https://github.com/evkir/hopscope hopscope-audit records   # same audit, nothing installed
 ```
 
 Your own agents record themselves with two passive taps (ASGI middleware on ingress, an `httpx` hook on
