@@ -18,6 +18,9 @@
 - Passive, fail-open recorders in `hopscope.audit.record`: ASGI ingress middleware and an `httpx`
   egress hook. `hopscope demo --transport a2a --record DIR` records the range; an end-to-end test
   checks that the audit sees exactly the range's own excess in all nine scenario x level cells.
+- The range's A2A hops propagate W3C `traceparent` (one trace per run, a fresh span per call, the
+  caller's trace kept; malformed headers ignored), without an OpenTelemetry dependency. The end-to-end
+  check runs under `--pair-by auto`, `trace` and `meta:metadata.hopscope.run_id`.
 - JSON Schema 2020-12 for `hopscope.wire/v1` and `hopscope.audit/v1`, shipped in the package.
 - Composite GitHub Action (`action.yml`): installs hopscope from its own ref, runs the audit, uploads
   SARIF, writes a step summary; inputs reach the shell through env only. CI self-tests it.

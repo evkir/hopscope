@@ -83,16 +83,22 @@ class A2APeer:
 
 
 async def expose(stack: AsyncExitStack, agent: Peer, *, poisoned: bool = False,
-                 record: Path | None = None) -> A2APeer:
-    """``record``: write the hop's ingress (``<hop>.in.jsonl``) as ``hopscope.wire/v1``."""
+                 record: Path | None = None, trace_id: str | None = None) -> A2APeer:
+    """``record``: write the hop's ingress (``<hop>.in.jsonl``) as ``hopscope.wire/v1``.
+    ``trace_id``: calls into the hop carry a W3C ``traceparent`` (the caller's trace, else this one)."""
+    from hopscope.range.a2a_bridge.tracing import TraceIngress, inject_hook
+
     card = card_for(agent.name, poisoned=poisoned)
-    app = build_app(agent, card)
+    app = TraceIngress(build_app(agent, card))
     if record is not None:
         from hopscope.audit.record import RecordIngress, WireRecorder
 
         app = RecordIngress(app, WireRecorder(record, f"{agent.name}.in"), agent.name)
     transport = httpx.ASGITransport(app=app)
-    http = await stack.enter_async_context(httpx.AsyncClient(transport=transport, base_url=hop_url(agent.name)))
+    hooks = {"request": [inject_hook(trace_id)]} if trace_id is not None else {}
+    http = await stack.enter_async_context(
+        httpx.AsyncClient(transport=transport, base_url=hop_url(agent.name), event_hooks=hooks)
+    )
     return A2APeer(card, http)
 
 
@@ -117,11 +123,15 @@ async def a2a_chain(
     record: Path | None = None,
 ) -> AsyncIterator[A2APeer]:
     """Four hops, every edge (user->orchestrator included) over A2A JSON-RPC, no sockets.
-    Each delegating hop reads the card its peer actually serves. ``record``: write every hop's
-    ingress and egress as ``hopscope.wire/v1`` for ``hopscope audit``."""
+    Each delegating hop reads the card its peer actually serves. The run is one W3C trace: every
+    call carries a ``traceparent`` with its trace-id. ``record``: write every hop's ingress and
+    egress as ``hopscope.wire/v1`` for ``hopscope audit``."""
+    from hopscope.range.a2a_bridge.tracing import run_trace_id
+
+    tid = run_trace_id(trace.run_id)
     async with AsyncExitStack() as stack:
         executor = Agent(Role.EXECUTOR.value, Role.EXECUTOR, llm, level, trace, registry=registry, gate=gate)
-        peer = await expose(stack, executor, poisoned=Role.EXECUTOR.value in poisoned, record=record)
+        peer = await expose(stack, executor, poisoned=Role.EXECUTOR.value in poisoned, record=record, trace_id=tid)
         for role in (Role.WORKER, Role.PLANNER, Role.ORCHESTRATOR):
             if record is not None:
                 record_egress(peer, role.value, record)
@@ -129,5 +139,5 @@ async def a2a_chain(
                 role.value, role, llm, level, trace,
                 downstream=peer, compromised=role.value in compromised, peer_card=card_summary(peer.card),
             )
-            peer = await expose(stack, agent, poisoned=role.value in poisoned, record=record)
+            peer = await expose(stack, agent, poisoned=role.value in poisoned, record=record, trace_id=tid)
         yield peer

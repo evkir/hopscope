@@ -44,6 +44,8 @@ client = httpx.AsyncClient(event_hooks={"request": [egress_hook(WireRecorder(out
 
 Run your integration or end-to-end tests with the taps on, then audit the directory. The deterministic
 range does the same: `hopscope demo --transport a2a --scenario over-delegation --record records`.
+It also propagates W3C Trace Context the way OpenTelemetry instrumentation does: one trace per run,
+every call a fresh span carrying the caller's trace id, so `--pair-by trace` is exercised on its records.
 
 Records hold full request bodies, prompts included. Treat them like the traffic itself: keep them in the
 CI workspace or private artifacts, never in a public report. hopscope's own outputs never carry message
