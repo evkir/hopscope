@@ -99,3 +99,13 @@ def test_max_bytes_and_usage(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["audit"])
     assert exc.value.code == 2
+
+
+def test_fail_on_help_names_every_gated_rule(capsys: pytest.CaptureFixture[str]) -> None:
+    from hopscope.audit.report import GATES
+
+    with pytest.raises(SystemExit):
+        main(["audit", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    for rule in sorted(set().union(*GATES.values())):
+        assert rule in text, rule

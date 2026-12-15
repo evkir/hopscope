@@ -55,7 +55,8 @@ def _arguments(p: argparse.ArgumentParser) -> None:
                    help="correlation key: auto, trace, task, context or meta:<dotted.path> (default auto)")
     p.add_argument("--target", default=None, help="system name used in reports (default records)")
     p.add_argument("--fail-on", choices=FAIL_ON, default=None,
-                   help="HSC004: escalation (default); HSC005: also tampering; none: report only")
+                   help="HSC004: escalation, claim or token (HSC004, HSC006; default); "
+                        "HSC005: also tampering and claims beyond their token (HSC005, HSC007); none: report only")
     p.add_argument("--require-complete", action="store_true", default=None,
                    help="fail when an egress record could not be paired with its ingress")
     p.add_argument("--token", choices=("none", *FORMATS), default=None,
