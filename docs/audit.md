@@ -191,8 +191,8 @@ jobs:
 ```
 
 The action installs hopscope from the ref it runs at, writes SARIF and uploads it to code scanning
-(`upload-sarif: "false"` to skip, e.g. on pull requests from forks), and sets the outputs `exit-code`
-and `escalated`. All inputs reach the shell through environment variables only.
+(`upload-sarif: "false"` to skip, e.g. on pull requests from forks), and sets the outputs `exit-code`,
+`escalated` and `token-escalated`. `token` and `token-keys` pass `--token` and `--token-keys`. All inputs reach the shell through environment variables only.
 
 ## What it does not do
 

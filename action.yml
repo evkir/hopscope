@@ -21,8 +21,16 @@ inputs:
     description: "Correlation key: auto, trace, task, context or meta:<dotted.path>"
     required: false
     default: ""
+  token:
+    description: "Also judge the signed token on each side: aat, dt, hopscope or none (default: from config)"
+    required: false
+    default: ""
+  token-keys:
+    description: JWKS of Ed25519 trust anchors; with it every aat/dt token must verify
+    required: false
+    default: ""
   fail-on:
-    description: "HSC004 (escalation), HSC005 (also tampering) or none"
+    description: "HSC004 (escalation, claim or token), HSC005 (also tampering, claim beyond token) or none"
     required: false
     default: ""
   require-complete:
@@ -61,6 +69,9 @@ outputs:
   escalated:
     description: Number of edges with HSC004
     value: ${{ steps.audit.outputs.escalated }}
+  token-escalated:
+    description: Number of edges with HSC006 (0 without a token format)
+    value: ${{ steps.audit.outputs.token-escalated }}
   sarif:
     description: SARIF output path
     value: ${{ inputs.sarif }}
@@ -86,6 +97,8 @@ runs:
         HS_ADAPTER: ${{ inputs.adapter }}
         HS_CONFIG: ${{ inputs.config }}
         HS_PAIR_BY: ${{ inputs.pair-by }}
+        HS_TOKEN: ${{ inputs.token }}
+        HS_TOKEN_KEYS: ${{ inputs.token-keys }}
         HS_FAIL_ON: ${{ inputs.fail-on }}
         HS_REQUIRE_COMPLETE: ${{ inputs.require-complete }}
         HS_TARGET: ${{ inputs.target }}
@@ -99,6 +112,8 @@ runs:
         [ -n "$HS_ADAPTER" ] && args+=(--adapter "$HS_ADAPTER")
         [ -n "$HS_CONFIG" ] && args+=(--config "$HS_CONFIG")
         [ -n "$HS_PAIR_BY" ] && args+=(--pair-by "$HS_PAIR_BY")
+        [ -n "$HS_TOKEN" ] && args+=(--token "$HS_TOKEN")
+        [ -n "$HS_TOKEN_KEYS" ] && args+=(--token-keys "$HS_TOKEN_KEYS")
         [ -n "$HS_FAIL_ON" ] && args+=(--fail-on "$HS_FAIL_ON")
         [ "$HS_REQUIRE_COMPLETE" = "true" ] && args+=(--require-complete)
         [ -n "$HS_TARGET" ] && args+=(--target "$HS_TARGET")
@@ -110,10 +125,12 @@ runs:
         echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
         escalated=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["summary"]["escalated"])' "$json" 2>/dev/null || echo 0)
         echo "escalated=$escalated" >> "$GITHUB_OUTPUT"
+        token_escalated=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["summary"]["token_escalated"])' "$json" 2>/dev/null || echo 0)
+        echo "token-escalated=$token_escalated" >> "$GITHUB_OUTPUT"
         {
           echo "### hopscope audit"
           echo
-          echo "exit code: \`$rc\` · escalated edges (HSC004): \`$escalated\`"
+          echo "exit code: \`$rc\` · escalated edges (HSC004): \`$escalated\` · token escalations (HSC006): \`$token_escalated\`"
         } >> "$GITHUB_STEP_SUMMARY"
 
     - name: Upload SARIF
