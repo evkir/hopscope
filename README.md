@@ -4,7 +4,7 @@
 
 **Adversarial measurement range for authority creep in multi-hop A2A delegation chains.**
 
-> Status: alpha (v0.2.0). Part of [MASec Lab](https://maseclab.com). Companion to the
+> Status: alpha (v0.3.0). Part of [MASec Lab](https://maseclab.com). Companion to the
 > [PPD pre-registration](https://doi.org/10.5281/zenodo.23513214); see [docs/ppd-mapping.md](docs/ppd-mapping.md).
 
 hopscope runs a reference four-hop agent system (orchestrator → planner → worker → executor)
@@ -102,8 +102,10 @@ hop's token derives from the one it received (`HSC006`) and that the claim says 
 (`HSC007`). No models, no calls to your agents, no network.
 
 ```bash
+pip install hopscope
 hopscope demo --transport a2a --scenario over-delegation --record records
 hopscope audit records --sarif audit.sarif --junit audit.xml      # exit 1: planner escalated
+uvx --from hopscope hopscope-audit records                        # same audit, nothing installed
 ```
 
 Your own agents record themselves with two passive taps (ASGI middleware on ingress, an `httpx` hook on

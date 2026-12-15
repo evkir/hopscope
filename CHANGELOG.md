@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+Production core: `hopscope audit` gates the recorded A2A traffic of any multi-agent system in CI,
+as a GitHub Action, a pre-commit hook or `uvx`. It judges every delegation edge on the claim
+(HSC004/HSC005) and, where authority travels as a signed token (Attenuating Authorization Tokens,
+draft-asor Delegation Tokens), on the token too (HSC006/HSC007). Released to PyPI by trusted
+publishing and to GHCR with provenance and SBOM. The live ensemble moves to v0.4.
+
 ### Added
 - `hopscope audit`: gate recorded A2A delegation traffic of any system. Per hop, ingress is paired with
   each egress (`--pair-by` auto, trace, task, context or `meta:<path>`) and read as an edge; `HSC004`
