@@ -56,17 +56,30 @@ jobs:
           adapter: dvaa
           sarif: reports/dvaa.sarif
           upload-sarif: "false"
+      - id: aat
+        uses: ./
+        continue-on-error: true
+        with:
+          records: tests/fixtures/audit/aat-chain
+          config: tests/fixtures/audit/aat-chain/hopscope.toml
+          sarif: reports/aat.sarif
+          upload-sarif: "false"
       - name: Escalation fails the gate, clean records pass
         env:
           ESC_OUTCOME: ${{ steps.esc.outcome }}
           ESC_RC: ${{ steps.esc.outputs.exit-code }}
           ESC_N: ${{ steps.esc.outputs.escalated }}
           DVAA_RC: ${{ steps.dvaa.outputs.exit-code }}
+          AAT_RC: ${{ steps.aat.outputs.exit-code }}
+          AAT_N: ${{ steps.aat.outputs.token-escalated }}
         run: |
           test "$ESC_OUTCOME" = failure
           test "$ESC_RC" = 1
           test "$ESC_N" = 1
           test "$DVAA_RC" = 1
+          test "$AAT_RC" = 1
+          test "$AAT_N" = 1
+          test -s reports/aat.sarif
           test -s hopscope-audit.sarif
           test -s reports/escalating.xml
           test -s reports/clean.sarif

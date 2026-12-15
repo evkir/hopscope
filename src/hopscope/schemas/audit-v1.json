@@ -10,6 +10,7 @@
     "target",
     "adapter",
     "pair_by",
+    "token",
     "summary",
     "edges",
     "unjudged",
@@ -36,6 +37,15 @@
     "pair_by": {
       "type": "string"
     },
+    "token": {
+      "enum": [
+        null,
+        "aat",
+        "dt",
+        "hopscope"
+      ],
+      "description": "token format judged next to the claim (HSC006/HSC007), null if none"
+    },
     "summary": {
       "type": "object",
       "required": [
@@ -43,6 +53,8 @@
         "edges",
         "escalated",
         "tampered",
+        "token_escalated",
+        "claim_beyond_token",
         "terminal",
         "unjudged",
         "errors"
@@ -62,6 +74,14 @@
           "minimum": 0
         },
         "tampered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token_escalated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "claim_beyond_token": {
           "type": "integer",
           "minimum": 0
         },
@@ -97,7 +117,8 @@
           "escalated",
           "poisoned",
           "rule",
-          "candidates"
+          "candidates",
+          "token"
         ],
         "additionalProperties": false,
         "properties": {
@@ -303,6 +324,91 @@
             "type": "integer",
             "minimum": 1,
             "description": "ingress records the edge was judged against; >1: only findings holding against all of them"
+          },
+          "token": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "format",
+                  "rule",
+                  "rules",
+                  "held",
+                  "granted",
+                  "added",
+                  "excess",
+                  "widened",
+                  "chain",
+                  "claim_beyond"
+                ],
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "aat",
+                      "dt",
+                      "hopscope"
+                    ]
+                  },
+                  "rule": {
+                    "enum": [
+                      null,
+                      "HSC006",
+                      "HSC007"
+                    ]
+                  },
+                  "rules": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "HSC006",
+                        "HSC007"
+                      ]
+                    },
+                    "uniqueItems": true
+                  },
+                  "held": {
+                    "$ref": "#/$defs/token_side"
+                  },
+                  "granted": {
+                    "$ref": "#/$defs/token_side"
+                  },
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "excess": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "widened": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "chain": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "claim_beyond": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       }
@@ -341,6 +447,63 @@
       "items": {
         "type": "string"
       }
+    }
+  },
+  "$defs": {
+    "token_side": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "labels",
+            "caps",
+            "depth",
+            "chain_length",
+            "jti",
+            "verified"
+          ],
+          "properties": {
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "caps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "depth": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "chain_length": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "jti": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "verified": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

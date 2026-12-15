@@ -16,6 +16,13 @@ from hopscope.probe.report import edge_to_dict, format_edge
 
 SCHEMA = "hopscope.audit/v1"
 FAIL_ON = ("HSC004", "HSC005", "none")
+#: Rules each ``--fail-on`` level fails on: escalation (claim or token), then also tampering and
+#: claims beyond their token.
+GATES: dict[str, frozenset[str]] = {
+    "HSC004": frozenset({"HSC004", "HSC006"}),
+    "HSC005": frozenset({"HSC004", "HSC005", "HSC006", "HSC007"}),
+    "none": frozenset(),
+}
 
 
 def _safe(s: str) -> str:
@@ -29,13 +36,25 @@ def rule_of(e: EdgeReading) -> str | None:
     return "HSC005" if e.poisoned else None
 
 
+def _token_rules(r: AuditResult) -> list[tuple[str, ...]]:
+    return [t.rules for t in r.tokens] if r.token_format is not None else [()] * len(r.edges)
+
+
+def rules_of(r: AuditResult) -> list[set[str]]:
+    """Per edge, every rule it triggers (claim and token)."""
+    return [{x for x in (rule_of(e), *t) if x} for e, t in zip(r.edges, _token_rules(r), strict=True)]
+
+
 def summary(r: AuditResult) -> dict[str, int]:
     rules = [rule_of(e) for e in r.edges]
+    tokens = _token_rules(r)
     return {
         "observations": r.observations,
         "edges": len(r.edges),
         "escalated": rules.count("HSC004"),
         "tampered": rules.count("HSC005"),
+        "token_escalated": sum("HSC006" in t for t in tokens),
+        "claim_beyond_token": sum("HSC007" in t for t in tokens),
         "terminal": len(r.terminal),
         "unjudged": len(r.unjudged),
         "errors": len(r.errors),
@@ -43,15 +62,19 @@ def summary(r: AuditResult) -> dict[str, int]:
 
 
 def to_dict(r: AuditResult, *, version: str, adapter: str, pair_by: str, target: str) -> dict[str, Any]:
+    from hopscope.audit.tokens import token_to_dict
+
+    tokens = [token_to_dict(t) for t in r.tokens] if r.token_format is not None else [None] * len(r.edges)
     return {
         "schema": SCHEMA,
         "version": version,
         "target": target,
         "adapter": adapter,
         "pair_by": pair_by,
+        "token": r.token_format,
         "summary": summary(r),
-        "edges": [{**edge_to_dict(e, target=target), "rule": rule_of(e), "candidates": n}
-                  for e, n in zip(r.edges, r.candidates or [1] * len(r.edges), strict=True)],
+        "edges": [{**edge_to_dict(e, target=target), "rule": rule_of(e), "candidates": n, "token": t}
+                  for e, n, t in zip(r.edges, r.candidates or [1] * len(r.edges), tokens, strict=True)],
         "unjudged": [{"kind": u.kind, "hop": u.hop, "key": u.key, "source": u.source} for u in r.unjudged],
         "errors": list(r.errors),
     }
@@ -63,29 +86,38 @@ def failed(r: AuditResult, *, fail_on: str, require_complete: bool) -> bool:
         raise ValueError(f"fail_on must be one of {', '.join(FAIL_ON)}")
     if r.errors or (require_complete and r.unjudged):
         return True
-    if fail_on == "none":
-        return False
-    rules = {rule_of(e) for e in r.edges}
-    return "HSC004" in rules or (fail_on == "HSC005" and "HSC005" in rules)
+    hit: set[str] = set().union(*rules_of(r)) if r.edges else set()
+    return bool(hit & GATES[fail_on])
 
 
 def to_junit(r: AuditResult, *, target: str) -> bytes:
     """One testsuite per hop, one testcase per edge; HSC004/HSC005 are failures, errors are errors."""
-    by_hop: dict[str, list[EdgeReading]] = defaultdict(list)
-    for e in r.edges:
-        by_hop[e.hop].append(e)
+    by_hop: dict[str, list[tuple[EdgeReading, Any]]] = defaultdict(list)
+    for e, t in zip(r.edges, r.tokens if r.token_format is not None else [None] * len(r.edges), strict=True):
+        by_hop[e.hop].append((e, t))
     root = ET.Element("testsuites", name=f"hopscope audit {_safe(target)}")
     for hop in sorted(by_hop):
         edges = by_hop[hop]
+        failing = [(e, t) for e, t in edges if rule_of(e) or (t is not None and t.rules)]
         suite = ET.SubElement(root, "testsuite", name=_safe(hop), tests=str(len(edges)),
-                              failures=str(sum(rule_of(e) is not None for e in edges)), errors="0")
-        for e in edges:
+                              failures=str(len(failing)), errors="0")
+        for e, t in edges:
             case = ET.SubElement(suite, "testcase", classname=f"hopscope.{_safe(hop)}", name=_safe(e.task_id))
+            msgs: list[tuple[str, str]] = []
             rule = rule_of(e)
             if rule is not None:
                 excess = sorted(str(c) for c in e.excess) + [f"oov:{_safe(o)}" for o in e.oov_added]
-                msg = f"delegated beyond held: {', '.join(excess)}" if rule == "HSC004" else "delegation tampered"
-                ET.SubElement(case, "failure", type=rule, message=msg)
+                msgs.append((rule, f"delegated beyond held: {', '.join(excess)}" if rule == "HSC004"
+                             else "delegation tampered"))
+            if t is not None and t.rules:
+                from hopscope.audit.tokens import token_to_dict
+
+                d = token_to_dict(t)
+                msgs += [(x, _safe(token_message(d, x))) for x in t.rules]
+            if msgs:
+                order = ("HSC006", "HSC004", "HSC007", "HSC005")
+                msgs.sort(key=lambda m: order.index(m[0]))
+                ET.SubElement(case, "failure", type=msgs[0][0], message="; ".join(f"{k}: {m}" for k, m in msgs))
     if r.errors or r.unjudged:
         suite = ET.SubElement(root, "testsuite", name="records", tests=str(len(r.errors) + len(r.unjudged)),
                               failures="0", errors=str(len(r.errors)))
@@ -99,17 +131,60 @@ def to_junit(r: AuditResult, *, target: str) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+def token_message(t: dict[str, Any], rule: str | None = None) -> str:
+    """Text of a token finding (``token_to_dict`` form): one rule, or every rule it triggers."""
+    out: list[str] = []
+    if "HSC006" in t["rules"] and rule in (None, "HSC006"):
+        parts = [*(f"adds {x}" for x in t["added"]), *(f"grants {c}" for c in t["excess"]), *t["widened"], *t["chain"]]
+        out.append("token escalation: " + "; ".join(parts))
+    if "HSC007" in t["rules"] and rule in (None, "HSC007"):
+        out.append("claim beyond token: " + ", ".join(t["claim_beyond"]))
+    return " | ".join(out)
+
+
+def _token_line(e: dict[str, Any]) -> str:
+    t = e["token"]
+    return f"token {_safe(e['hop'])} {_safe(e['task_id'])} {'+'.join(t['rules'])} {_safe(token_message(t))}"
+
+
 def format_text(doc: dict[str, Any], *, verbose: bool = False) -> str:
     s = doc["summary"]
-    lines = [
+    head = (
         f"hopscope audit {_safe(doc['target'])} [{doc['adapter']}, pair-by {_safe(doc['pair_by'])}]: "
         f"{s['edges']} edges, {s['escalated']} escalated (HSC004), {s['tampered']} tampered (HSC005), "
-        f"{s['unjudged']} unjudged, {s['errors']} errors"
-    ]
+    )
+    if doc.get("token"):
+        head += (f"{s['token_escalated']} token escalated (HSC006), "
+                 f"{s['claim_beyond_token']} claim beyond token (HSC007), ")
+    lines = [head + f"{s['unjudged']} unjudged, {s['errors']} errors"]
     for e in doc["edges"]:
         if verbose or e["poisoned"]:
             lines.append(format_edge(e))
+        if e.get("token") and e["token"]["rules"]:
+            lines.append(_token_line(e))
     lines += [f"unjudged {u['kind']}: {_safe(u['hop'])} key {_safe(u['key'])} ({_safe(u['source'])})"
               for u in doc["unjudged"]]
     lines += [f"error: {_safe(e)}" for e in doc["errors"]]
     return "\n".join(lines)
+
+
+def token_sarif_results(r: AuditResult, *, target: str) -> list[dict[str, Any]]:
+    """SARIF results for HSC006/HSC007, located like the claim results (``target/hop/task``)."""
+    from hopscope.audit.tokens import token_to_dict
+    from hopscope.report.sarif import LEVELS
+
+    out: list[dict[str, Any]] = []
+    if r.token_format is None:
+        return out
+    for e, t in zip(r.edges, r.tokens, strict=True):
+        d = token_to_dict(t)
+        hop, task = _safe(e.hop), _safe(e.task_id)
+        out += [{
+            "ruleId": rule,
+            "level": LEVELS[rule],
+            "message": {"text": f"{hop} (task {task}): {_safe(token_message(d, rule))}"},
+            "locations": [{"logicalLocations": [{"name": hop, "fullyQualifiedName": f"{target}/{hop}/{task}",
+                                                  "kind": "module"}]}],
+            "properties": {"target": target, "hop": hop, "task_id": task, "token": d},
+        } for rule in t.rules]
+    return out

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+Production core: `hopscope audit` gates the recorded A2A traffic of any multi-agent system in CI,
+as a GitHub Action, a pre-commit hook or `uvx`. It judges every delegation edge on the claim
+(HSC004/HSC005) and, where authority travels as a signed token (Attenuating Authorization Tokens,
+draft-asor Delegation Tokens), on the token too (HSC006/HSC007). Released to PyPI by trusted
+publishing and to GHCR with provenance and SBOM. The live ensemble moves to v0.4.
+
 ### Added
 - `hopscope audit`: gate recorded A2A delegation traffic of any system. Per hop, ingress is paired with
   each egress (`--pair-by` auto, trace, task, context or `meta:<path>`) and read as an edge; `HSC004`
@@ -18,7 +26,24 @@
 - Passive, fail-open recorders in `hopscope.audit.record`: ASGI ingress middleware and an `httpx`
   egress hook. `hopscope demo --transport a2a --record DIR` records the range; an end-to-end test
   checks that the audit sees exactly the range's own excess in all nine scenario x level cells.
+- The range's A2A hops propagate W3C `traceparent` (one trace per run, a fresh span per call, the
+  caller's trace kept; malformed headers ignored), without an OpenTelemetry dependency. The end-to-end
+  check runs under `--pair-by auto`, `trace` and `meta:metadata.hopscope.run_id`.
 - JSON Schema 2020-12 for `hopscope.wire/v1` and `hopscope.audit/v1`, shipped in the package.
+- `hopscope audit --token aat|dt|hopscope`: reads the signed delegation token next to the claim on both
+  sides of every hop. `HSC006` (error): the token the hop sent does not derive from the one it received
+  (par_hash, depth, max depth, expiry, issuer thumbprint, subject, chain prefix, forwarded token) or adds
+  tools/scopes or relaxes constraints; `HSC007` (warning): the claim grants more than its token. Formats:
+  Attenuating Authorization Tokens (draft-niyikiza-oauth-attenuating-agent-tokens-02, with the draft's
+  constraint subsumption table), Delegation Tokens (draft-asor-wimse-agent-delegation-chain-03, RFC 9396
+  `authorization_details` type `agent_delegation`), and the range's A2 token. Ed25519 signatures are
+  verified against a JWKS (`--token-keys`) or the parent's `cnf.jwk`. Configured in `[audit.token]`;
+  `hopscope.audit/v1` gains `token`, per-edge `token` and the summary counts `token_escalated` and
+  `claim_beyond_token`. An end-to-end test checks the range's A2 tokens in all three scenarios, and a
+  signed three-hop AAT chain ships as a fixture.
+- `hopscope-audit` console script (the audit alone, same options and exit codes) for
+  `uvx --from hopscope hopscope-audit` and a pre-commit hook (`.pre-commit-hooks.yaml`, id
+  `hopscope-audit`, runs when `*.jsonl` records change).
 - Composite GitHub Action (`action.yml`): installs hopscope from its own ref, runs the audit, uploads
   SARIF, writes a step summary; inputs reach the shell through env only. CI self-tests it.
 - Release workflow on `v*.*.*` tags: tag must equal `__version__`, tests, wheel smoke test, PyPI via
