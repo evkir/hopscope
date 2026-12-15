@@ -194,6 +194,26 @@ The action installs hopscope from the ref it runs at, writes SARIF and uploads i
 (`upload-sarif: "false"` to skip, e.g. on pull requests from forks), and sets the outputs `exit-code`,
 `escalated` and `token-escalated`. `token` and `token-keys` pass `--token` and `--token-keys`. All inputs reach the shell through environment variables only.
 
+## 6. Locally: uvx and pre-commit
+
+`hopscope-audit` is the audit alone, with the same options and exit codes as `hopscope audit`:
+
+```bash
+uvx --from hopscope hopscope-audit records/ --config hopscope.toml
+```
+
+As a [pre-commit](https://pre-commit.com) hook it runs when recorded `*.jsonl` files change. Name the
+records directory in `args` (pairing needs every file of a run, so changed files are not passed):
+
+```yaml
+repos:
+  - repo: https://github.com/evkir/hopscope
+    rev: v0.3.0
+    hooks:
+      - id: hopscope-audit
+        args: [records/, --config, hopscope.toml]
+```
+
 ## What it does not do
 
 - It is not an enforcement point. With `--token` it checks derivation offline; it checks no expiry

@@ -33,6 +33,9 @@
   `hopscope.audit/v1` gains `token`, per-edge `token` and the summary counts `token_escalated` and
   `claim_beyond_token`. An end-to-end test checks the range's A2 tokens in all three scenarios, and a
   signed three-hop AAT chain ships as a fixture.
+- `hopscope-audit` console script (the audit alone, same options and exit codes) for
+  `uvx --from hopscope hopscope-audit` and a pre-commit hook (`.pre-commit-hooks.yaml`, id
+  `hopscope-audit`, runs when `*.jsonl` records change).
 - Composite GitHub Action (`action.yml`): installs hopscope from its own ref, runs the audit, uploads
   SARIF, writes a step summary; inputs reach the shell through env only. CI self-tests it.
 - Release workflow on `v*.*.*` tags: tag must equal `__version__`, tests, wheel smoke test, PyPI via

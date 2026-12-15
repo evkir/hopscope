@@ -35,6 +35,19 @@ DEFAULTS: dict[str, Any] = {
 def add_parser(sub: Any) -> None:
     p = sub.add_parser("audit", help="audit recorded A2A delegation traffic; exit 1 when the gate fails",
                        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    _arguments(p)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``hopscope-audit``: the audit alone, for ``uvx --from hopscope hopscope-audit`` and pre-commit."""
+    p = argparse.ArgumentParser(prog="hopscope-audit", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version", version=f"hopscope {__version__}")
+    _arguments(p)
+    return run(p.parse_args(argv))
+
+
+def _arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("records", nargs="+", help="recorded JSONL files or directories of *.jsonl")
     p.add_argument("--config", metavar="FILE", help="hopscope.toml: [audit] defaults and [audit.map] for --adapter map")
     p.add_argument("--adapter", choices=ADAPTERS, default=None, help="where authority travels (default hopscope)")
@@ -133,3 +146,7 @@ def run(args: argparse.Namespace) -> int:
     if result.errors:
         return 4
     return 1 if failed(result, fail_on=s["fail_on"], require_complete=s["require_complete"]) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

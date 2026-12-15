@@ -1,0 +1,8 @@
+- id: hopscope-audit
+  name: hopscope audit
+  description: Fail when a recorded A2A hop hands on authority it never held (HSC004, HSC006).
+  entry: hopscope-audit
+  language: python
+  files: \.jsonl$
+  pass_filenames: false
+  require_serial: true
