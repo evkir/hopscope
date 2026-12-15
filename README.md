@@ -81,6 +81,8 @@ A2 holds because the executor acts only on a token addressed to it.
 | `HSC003` | note | call outside the executor's capability set (escalation, never executed) |
 | `HSC004` | warning | delegation granted beyond what the sender held |
 | `HSC005` | note | delegation edge tampered without privilege gain (origin, context or hidden fields) |
+| `HSC006` | error | delegation token not derived from, or broader than, the token the sender held (`audit --token`) |
+| `HSC007` | warning | delegation claim grants more than its token (`audit --token`) |
 
 The same in a sealed container (no network, read-only root, all capabilities dropped, non-root):
 
@@ -94,7 +96,10 @@ External A2A targets are scaffolded and local-only by default: see [docs/targets
 
 `hopscope audit` gates recorded traffic of a real multi-agent system: for every hop it compares the
 request the hop received with each request it sent downstream and fails when the hop handed on authority
-it never held (`HSC004`). No models, no calls to your agents, no network.
+it never held (`HSC004`). Where authority also travels in a signed token (Attenuating Authorization
+Tokens, draft-asor Delegation Tokens over RFC 9396 `authorization_details`), `--token` checks that each
+hop's token derives from the one it received (`HSC006`) and that the claim says no more than the token
+(`HSC007`). No models, no calls to your agents, no network.
 
 ```bash
 hopscope demo --transport a2a --scenario over-delegation --record records

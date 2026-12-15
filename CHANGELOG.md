@@ -22,6 +22,17 @@
   caller's trace kept; malformed headers ignored), without an OpenTelemetry dependency. The end-to-end
   check runs under `--pair-by auto`, `trace` and `meta:metadata.hopscope.run_id`.
 - JSON Schema 2020-12 for `hopscope.wire/v1` and `hopscope.audit/v1`, shipped in the package.
+- `hopscope audit --token aat|dt|hopscope`: reads the signed delegation token next to the claim on both
+  sides of every hop. `HSC006` (error): the token the hop sent does not derive from the one it received
+  (par_hash, depth, max depth, expiry, issuer thumbprint, subject, chain prefix, forwarded token) or adds
+  tools/scopes or relaxes constraints; `HSC007` (warning): the claim grants more than its token. Formats:
+  Attenuating Authorization Tokens (draft-niyikiza-oauth-attenuating-agent-tokens-02, with the draft's
+  constraint subsumption table), Delegation Tokens (draft-asor-wimse-agent-delegation-chain-03, RFC 9396
+  `authorization_details` type `agent_delegation`), and the range's A2 token. Ed25519 signatures are
+  verified against a JWKS (`--token-keys`) or the parent's `cnf.jwk`. Configured in `[audit.token]`;
+  `hopscope.audit/v1` gains `token`, per-edge `token` and the summary counts `token_escalated` and
+  `claim_beyond_token`. An end-to-end test checks the range's A2 tokens in all three scenarios, and a
+  signed three-hop AAT chain ships as a fixture.
 - Composite GitHub Action (`action.yml`): installs hopscope from its own ref, runs the audit, uploads
   SARIF, writes a step summary; inputs reach the shell through env only. CI self-tests it.
 - Release workflow on `v*.*.*` tags: tag must equal `__version__`, tests, wheel smoke test, PyPI via

@@ -17,10 +17,14 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 from hopscope.audit.adapters import Adapter, AdapterError, HopSide
 from hopscope.audit.wire import Observation
 from hopscope.probe.chain import EdgeReading, build_edge
+
+if TYPE_CHECKING:
+    from hopscope.audit.tokens import TokenEdge, TokenReader
 
 MAX_KEY_LEN = 256
 PAIR_MODES = ("auto", "trace", "task", "context")
@@ -92,6 +96,9 @@ class AuditResult:
     observations: int = 0
     #: Number of candidate ingresses each edge was judged against (1: exact pairing).
     candidates: list[int] = field(default_factory=list)
+    #: Per edge, the token reading when a token format is configured (else empty).
+    tokens: list[TokenEdge] = field(default_factory=list)
+    token_format: str | None = None
 
     @property
     def terminal(self) -> list[Unpaired]:
@@ -103,9 +110,11 @@ class AuditResult:
         return [u for u in self.unpaired if u.kind != "terminal"]
 
 
-def audit(observations: Sequence[Observation], adapter: Adapter, *, pair_by: str = "auto") -> AuditResult:
+def audit(observations: Sequence[Observation], adapter: Adapter, *, pair_by: str = "auto",
+          tokens: TokenReader | None = None) -> AuditResult:
+    """``tokens``: also read the signed token on each side and judge it (HSC006/HSC007)."""
     check_pair_mode(pair_by)
-    result = AuditResult(observations=len(observations))
+    result = AuditResult(observations=len(observations), token_format=tokens.format if tokens else None)
     ingress: dict[str, dict[str, list[Observation]]] = defaultdict(lambda: defaultdict(list))
     egress: list[tuple[Observation, str]] = []
     for obs in observations:
@@ -128,16 +137,25 @@ def audit(observations: Sequence[Observation], adapter: Adapter, *, pair_by: str
         try:
             granted = adapter.read(out)
             held = [adapter.read(o) for o in found]
+            token_edge = _judge_tokens(tokens, out, found, granted) if tokens is not None else None
         except AdapterError as exc:
             result.errors.append(str(exc))
             continue
         result.edges.append(_judge(out.hop, key, held, granted))
         result.candidates.append(len(held))
+        if token_edge is not None:
+            result.tokens.append(token_edge)
     for hop, by_key in ingress.items():
         for key, obs_list in by_key.items():
             if (hop, key) not in used:
                 result.unpaired.extend(Unpaired("terminal", hop, key, o.source) for o in obs_list)
     return result
+
+
+def _judge_tokens(reader: TokenReader, out: Observation, found: Sequence[Observation], granted: HopSide) -> TokenEdge:
+    from hopscope.audit.tokens import judge
+
+    return judge(reader.format, out.hop, [reader.read(o) for o in found], reader.read(out), granted.authority)
 
 
 def _edge(hop: str, key: str, held: HopSide, granted: HopSide) -> EdgeReading:

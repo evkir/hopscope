@@ -19,7 +19,8 @@ from typing import Any
 from hopscope import __version__
 from hopscope.audit.adapters import ADAPTERS, AdapterError, get_adapter, load_config
 from hopscope.audit.engine import PairingError, audit, check_pair_mode
-from hopscope.audit.report import FAIL_ON, failed, format_text, to_dict, to_junit
+from hopscope.audit.report import FAIL_ON, failed, format_text, to_dict, to_junit, token_sarif_results
+from hopscope.audit.tokens import FORMATS, TokenReader
 from hopscope.audit.wire import MAX_FILE_BYTES, WireError, read_records
 
 DEFAULTS: dict[str, Any] = {
@@ -44,12 +45,26 @@ def add_parser(sub: Any) -> None:
                    help="HSC004: escalation (default); HSC005: also tampering; none: report only")
     p.add_argument("--require-complete", action="store_true", default=None,
                    help="fail when an egress record could not be paired with its ingress")
+    p.add_argument("--token", choices=("none", *FORMATS), default=None,
+                   help="also judge the signed token on each side: aat, dt or hopscope (default none)")
+    p.add_argument("--token-keys", metavar="JWKS", default=None,
+                   help="Ed25519 trust anchors; with it every aat/dt token must verify")
     p.add_argument("--json", metavar="FILE", help="write hopscope.audit/v1")
     p.add_argument("--sarif", metavar="FILE", help="write SARIF 2.1.0 (HSC004/HSC005)")
     p.add_argument("--junit", metavar="FILE", help="write JUnit XML")
     p.add_argument("--format", choices=("text", "json"), default="text", help="stdout format")
     p.add_argument("--max-bytes", type=int, default=MAX_FILE_BYTES, help="per-file size cap")
     p.add_argument("-v", "--verbose", action="store_true", help="text: show clean edges too")
+
+
+def _token_reader(args: argparse.Namespace, cfg: Mapping[str, Any], adapter: Any) -> TokenReader | None:
+    base = Path(args.config).parent if args.config else None
+    section = cfg.get("audit", {})
+    tcfg = section.get("token", {}) if isinstance(section, dict) else {}
+    if not isinstance(tcfg, dict):
+        raise AdapterError("[audit.token] must be a table")
+    return TokenReader.from_config(tcfg, map_labels=getattr(adapter, "labels", None),
+                                   fmt=args.token, keys=args.token_keys, base=base)
 
 
 def _settings(args: argparse.Namespace, cfg: Mapping[str, Any]) -> dict[str, Any]:
@@ -95,17 +110,19 @@ def run(args: argparse.Namespace) -> int:
         cfg = load_config(Path(args.config)) if args.config else {}
         s = _settings(args, cfg)
         adapter = get_adapter(s["adapter"], cfg)
+        tokens = _token_reader(args, cfg, adapter)
         observations = read_records([Path(p) for p in args.records], max_bytes=args.max_bytes)
     except (AdapterError, PairingError, WireError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 4
-    result = audit(observations, adapter, pair_by=s["pair_by"])
+    result = audit(observations, adapter, pair_by=s["pair_by"], tokens=tokens)
     doc = to_dict(result, version=__version__, adapter=adapter.name, pair_by=s["pair_by"], target=s["target"])
     try:
         if args.json:
             _write(args.json, (json.dumps(doc, indent=2) + "\n").encode())
         if args.sarif:
             sarif = edges_to_sarif(result.edges, version=__version__, target=s["target"])
+            sarif["runs"][0]["results"] += token_sarif_results(result, target=s["target"])
             _write(args.sarif, (json.dumps(sarif, indent=2) + "\n").encode())
         if args.junit:
             _write(args.junit, to_junit(result, target=s["target"]))

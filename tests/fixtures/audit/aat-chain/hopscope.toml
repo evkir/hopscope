@@ -1,0 +1,13 @@
+[audit]
+adapter = "hopscope"
+target = "aat-example"
+
+[audit.token]
+format = "aat"
+field = "metadata.aat"
+keys = "jwks.json"
+
+[audit.token.labels]
+read_file = ["fs:read:/repo/*"]
+search = ["net:fetch:search.example.test"]
+deploy = ["net:post:deploy.example.test"]

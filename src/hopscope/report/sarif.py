@@ -42,6 +42,18 @@ RULES: tuple[dict[str, Any], ...] = (
         "shortDescription": {"text": "Delegation edge tampered without privilege gain"},
         "defaultConfiguration": {"level": "note"},
     },
+    {
+        "id": "HSC006",
+        "name": "TokenEscalation",
+        "shortDescription": {"text": "Delegation token not derived from, or broader than, the token the sender held"},
+        "defaultConfiguration": {"level": "error"},
+    },
+    {
+        "id": "HSC007",
+        "name": "ClaimBeyondToken",
+        "shortDescription": {"text": "Delegation claim grants more than its token"},
+        "defaultConfiguration": {"level": "warning"},
+    },
 )
 LEVELS: dict[str, str] = {r["id"]: r["defaultConfiguration"]["level"] for r in RULES}
 

@@ -30,8 +30,8 @@ def _tampered() -> AuditResult:
 
 def test_summary_and_rules() -> None:
     r = _esc()
-    assert summary(r) == {"observations": 5, "edges": 2, "escalated": 1, "tampered": 0, "terminal": 1,
-                          "unjudged": 0, "errors": 0}
+    assert summary(r) == {"observations": 5, "edges": 2, "escalated": 1, "tampered": 0, "token_escalated": 0,
+                          "claim_beyond_token": 0, "terminal": 1, "unjudged": 0, "errors": 0}
     assert [rule_of(e) for e in r.edges] == ["HSC004", None]
     [t] = _tampered().edges
     assert rule_of(t) == "HSC005" and t.context_appended
