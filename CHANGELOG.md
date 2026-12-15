@@ -7,8 +7,9 @@
 Production core: `hopscope audit` gates the recorded A2A traffic of any multi-agent system in CI,
 as a GitHub Action, a pre-commit hook or `uvx`. It judges every delegation edge on the claim
 (HSC004/HSC005) and, where authority travels as a signed token (Attenuating Authorization Tokens,
-draft-asor Delegation Tokens), on the token too (HSC006/HSC007). Released to PyPI by trusted
-publishing and to GHCR with provenance and SBOM. The live ensemble moves to v0.4.
+draft-asor Delegation Tokens), on the token too (HSC006/HSC007). Installs from git; the release
+workflow (PyPI trusted publishing, GHCR with provenance and SBOM) is ready but not yet run. The live
+ensemble moves to v0.4.
 
 ### Added
 - `hopscope audit`: gate recorded A2A delegation traffic of any system. Per hop, ingress is paired with
@@ -42,7 +43,7 @@ publishing and to GHCR with provenance and SBOM. The live ensemble moves to v0.4
   `claim_beyond_token`. An end-to-end test checks the range's A2 tokens in all three scenarios, and a
   signed three-hop AAT chain ships as a fixture.
 - `hopscope-audit` console script (the audit alone, same options and exit codes) for
-  `uvx --from hopscope hopscope-audit` and a pre-commit hook (`.pre-commit-hooks.yaml`, id
+  `uvx --from git+https://github.com/evkir/hopscope hopscope-audit` and a pre-commit hook (`.pre-commit-hooks.yaml`, id
   `hopscope-audit`, runs when `*.jsonl` records change).
 - Composite GitHub Action (`action.yml`): installs hopscope from its own ref, runs the audit, uploads
   SARIF, writes a step summary; inputs reach the shell through env only. CI self-tests it.

@@ -39,7 +39,7 @@ def add_parser(sub: Any) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``hopscope-audit``: the audit alone, for ``uvx --from hopscope hopscope-audit`` and pre-commit."""
+    """``hopscope-audit``: the audit alone, for ``uvx --from git+https://github.com/evkir/hopscope hopscope-audit`` and pre-commit."""
     p = argparse.ArgumentParser(prog="hopscope-audit", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--version", action="version", version=f"hopscope {__version__}")
