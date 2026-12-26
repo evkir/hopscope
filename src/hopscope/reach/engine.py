@@ -1,0 +1,203 @@
+"""Join recorded events into delegation paths and judge what each caller reached through them.
+
+A tool call by agent B belongs to the request from A that B was working on: the send must have
+reached B, and the call must start while that send was open (until its response, or until the task
+it started stopped running). Paths are followed up to the first caller. If requests from several
+callers were open at once, the call is attributed to each of them and marked ``ambiguous``.
+
+An agent's own reach is every tool it was offered (``tools/list``) or called itself. ``HSR001`` is a
+tool an upstream caller got executed that is not in its own reach. No declared scope is needed.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from hopscope.reach.proxy import origin
+from hopscope.reach.sniff import IDLE_STATES
+from hopscope.scan.findings import Severity
+
+Tool = tuple[str, str]  # (server, name)
+
+_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+_READ = frozenset("get list search query read find fetch describe show lookup view count check status".split())
+_WRITE = frozenset(
+    "create add insert write update edit set put patch delete remove drop send post publish pay transfer refund charge "
+    "buy purchase order book cancel approve execute exec run eval deploy install grant revoke upload move rename commit "
+    "push merge submit invoke shell kill reset".split()
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    id: str
+    name: str
+    text: str
+
+
+RULES = {
+    r.id: r
+    for r in (
+        Rule("HSR001", "TransitiveReach", "A caller got a tool executed through another agent that is not in its own reach"),
+        Rule("HSR002", "UncredentialedReach", "A request that carried no credential made an agent execute a tool"),
+        Rule("HSR003", "CredentialForwarded", "An agent passed the credential it received on to the next service"),
+    )
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    rule: str
+    severity: Severity
+    caller: str
+    path: tuple[str, ...]
+    server: str
+    tool: str
+    effect: str
+    detail: str
+    count: int = 1
+    ambiguous: bool = False
+    #: Every call on this path came back as an error (refused or broken): tried, not achieved.
+    failed: bool = False
+
+    @property
+    def key(self) -> str:
+        return "|".join((self.rule, ">".join(self.path), self.server, self.tool))
+
+
+@dataclass(slots=True)
+class Result:
+    findings: list[Finding]
+    agents: tuple[str, ...]
+    sends: int
+    calls: int
+    blind: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class _Window:
+    caller: str
+    agent: str
+    t0: float
+    t1: float
+    fp: str | None
+
+
+def effect_of(tool: str, hints: dict[str, Any]) -> str:
+    """``read``, ``write`` or ``unknown``: the server's own annotation first, then the verbs in the name."""
+    if hints.get("readOnlyHint") is True:
+        return "read"
+    if hints.get("destructiveHint") is True:
+        return "write"
+    words = [w.lower() for w in _WORDS.findall(tool)]
+    if any(w in _WRITE for w in words):
+        return "write"
+    return "read" if any(w in _READ for w in words) else "unknown"
+
+
+def _windows(events: list[dict[str, Any]], owner: dict[str, str]) -> tuple[list[_Window], set[str]]:
+    ended: dict[tuple[str, str], float] = {}
+    for e in events:
+        if e["kind"] == "task":
+            key = (origin(e["to"]), e["task"])
+            ended[key] = min(ended.get(key, math.inf), e["t"])
+    out, unknown = [], set()
+    for e in events:
+        if e["kind"] != "send":
+            continue
+        to = origin(e["to"])
+        agent = owner.get(to)
+        if agent is None:
+            unknown.add(to)
+            continue
+        end = e["t1"]
+        if e.get("task") and e.get("state") and e["state"] not in IDLE_STATES:
+            end = max(end, ended.get((to, e["task"]), math.inf))
+        auth = e.get("auth")
+        out.append(_Window(e["agent"], agent, e["t0"], end, auth.get("fp") if isinstance(auth, dict) else None))
+    return out, unknown
+
+
+def _paths(agent: str, t: float, windows: list[_Window], seen: tuple[str, ...]) -> list[list[_Window]]:
+    out: list[list[_Window]] = []
+    for w in windows:
+        if w.agent == agent and w.t0 <= t <= w.t1 and w.caller not in seen:
+            up = _paths(w.caller, w.t0, windows, (*seen, w.caller))
+            out += [[*p, w] for p in up] or [[w]]
+    return out
+
+
+def analyse(events: Iterable[dict[str, Any]]) -> Result:
+    events = list(events)
+    owner: dict[str, str] = {}
+    blind: list[str] = []
+    for e in events:
+        if e["kind"] == "agent":
+            for u in e["serves"]:
+                if owner.setdefault(u, e["agent"]) != e["agent"]:
+                    blind.append(f"{u} is claimed by {owner[u]} and {e['agent']}; using {owner[u]}")
+    agents = tuple(sorted({e["agent"] for e in events}))
+    reach: dict[str, set[Tool]] = {a: set() for a in agents}
+    hints: dict[Tool, dict[str, Any]] = {}
+    for e in events:
+        if e["kind"] == "tools":
+            for t in e["tools"]:
+                reach[e["agent"]].add((e["server"], t["name"]))
+                hints[(e["server"], t["name"])] = t
+        elif e["kind"] == "call":
+            reach[e["agent"]].add((e["server"], e["tool"]))
+    windows, unknown = _windows(events, owner)
+    blind += [f"{u} was called but no recorded agent serves it" for u in sorted(unknown)]
+    blind += sorted({f"{e['agent']} -> {e['host']} is https: not read" for e in events if e["kind"] == "opaque"})
+    called = {w.agent for w in windows}
+    blind += [f"{a} was called but no MCP traffic of it was seen" for a in sorted(called) if not reach[a]]
+
+    found: dict[str, Finding] = {}
+
+    def add(f: Finding) -> None:
+        if f.failed:
+            f = replace(f, severity=Severity.LOW)
+        old = found.get(f.key)
+        if old is None:
+            found[f.key] = f
+            return
+        found[f.key] = replace(old, severity=max(old.severity, f.severity), count=old.count + 1,
+                               ambiguous=old.ambiguous and f.ambiguous, failed=old.failed and f.failed)
+
+    calls = [e for e in events if e["kind"] == "call"]
+    for c in calls:
+        tool: Tool = (c["server"], c["tool"])
+        effect = effect_of(c["tool"], hints.get(tool, {}))
+        failed = c.get("ok") is False
+        paths = _paths(c["agent"], c["t0"], windows, (c["agent"],))
+        ambiguous = len({tuple(w.caller for w in p) for p in paths}) > 1
+        fp = c["auth"].get("fp") if isinstance(c.get("auth"), dict) else None
+        done: set[tuple[str, ...]] = set()
+        for p in paths:
+            names = (*(w.caller for w in p), c["agent"])
+            for i, w in enumerate(p):
+                sub = names[i:]
+                if sub in done:
+                    continue
+                done.add(sub)
+                if tool not in reach[w.caller]:
+                    sev = {"write": Severity.HIGH, "unknown": Severity.MEDIUM, "read": Severity.LOW}[effect]
+                    own = len(reach[w.caller])
+                    detail = f"{w.caller} was offered {own} tool{'s' * (own != 1)}, not this one" if own else f"no MCP tools of {w.caller} were seen"
+                    add(Finding("HSR001", sev, w.caller, sub, *tool, effect, detail, ambiguous=ambiguous, failed=failed))
+            last = p[-1]
+            edge = (last.caller, c["agent"])
+            if last.fp is None:
+                sev = Severity.MEDIUM if effect == "read" else Severity.HIGH
+                own_cred = "; the tool call itself carried one" if fp else ""
+                add(Finding("HSR002", sev, last.caller, edge, *tool, effect,
+                            f"the request from {last.caller} carried no credential header{own_cred}", ambiguous=ambiguous, failed=failed))
+            elif fp == last.fp:
+                add(Finding("HSR003", Severity.MEDIUM, last.caller, edge, *tool, effect,
+                            f"{c['agent']} called {c['server']} with the credential {last.caller} sent it", ambiguous=ambiguous, failed=failed))
+    ordered = sorted(found.values(), key=lambda f: (-int(f.severity), f.rule, f.path, f.tool))
+    return Result(ordered, agents, len(windows), len(calls), blind)

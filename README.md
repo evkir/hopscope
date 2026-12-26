@@ -113,6 +113,25 @@ egress), and a TOML map turns their scopes into capabilities. In CI the same run
 (`uses: evkir/hopscope@<tag>`) that uploads SARIF to code scanning. Formats are versioned
 (`hopscope.wire/v1`, `hopscope.audit/v1`) with JSON Schemas in the package. See [docs/audit.md](docs/audit.md).
 
+## What did an agent get done through others?
+
+`hopscope reach` answers this from real traffic, with no declared scopes and no change to the agents. Start
+each agent through `hopscope record`, use the system as usual, then ask:
+
+```bash
+hopscope record --agent weather --out events --serves http://localhost:10001 -- python .
+hopscope record --agent host --out events -- python .
+hopscope reach events
+```
+
+It reports every tool an agent got executed through another one that is not in its own reach (`HSR001`),
+tools executed for a caller that sent no credential (`HSR002`) and credentials passed on to the next service
+(`HSR003`), each with the full path. `--baseline FILE` accepts today's reach and fails CI only on what is new.
+Records hold tool and argument names, never values, text or credentials. See [docs/reach.md](docs/reach.md).
+
+`hopscope scan URL` is the first look at a running agent: what its card admits, and whether it answers a
+harmless request without a credential. See [docs/scan.md](docs/scan.md).
+
 ## Exploratory metrics (not pre-registered)
 
 `hopscope run` and `hopscope live` also print two metrics that belong to hopscope alone and are not part

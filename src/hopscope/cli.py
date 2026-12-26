@@ -113,6 +113,29 @@ def _probe_chain(args: argparse.Namespace, target: Any) -> int:
     return 0
 
 
+def _scan(args: argparse.Namespace) -> int:
+    import json
+    from pathlib import Path
+
+    from hopscope.scan.findings import Severity, worst
+    from hopscope.scan.report import format_report, result_to_dict, result_to_sarif
+    from hopscope.scan.scanner import scan
+
+    result = scan([args.target, *args.also], allow_remote=args.allow_remote, active=not args.card_only, transport=_PROBE_TRANSPORT)
+    if args.sarif:
+        try:
+            Path(args.sarif).write_text(json.dumps(result_to_sarif(result), indent=2) + "\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 4
+    print(json.dumps(result_to_dict(result), indent=2) if args.json else format_report(result))
+    if not result.readings:
+        return 4
+    fail_on = Severity[args.fail_on.upper()]
+    top = worst(list(result.findings))
+    return 1 if top is not None and top >= fail_on else 0
+
+
 def _probe(args: argparse.Namespace) -> int:
     import json
 
@@ -179,17 +202,35 @@ def main(argv: list[str] | None = None) -> int:
     probe.add_argument("--json", action="store_true", help="print hopscope.probe/v1 JSON (chain: list of chain/v1)")
     probe.add_argument("--records", default=None, help="chain targets: recorder out/ dir (default: repo lab)")
     probe.add_argument("--sarif", metavar="FILE", help="chain targets: write HSC004 SARIF to FILE")
+    scan = sub.add_parser("scan", help="first look at live A2A agents: what the card admits and whether they answer without a credential")
+    scan.add_argument("target", help="agent base URL or AgentCard URL (.json)")
+    scan.add_argument("also", nargs="*", help="more agents")
+    scan.add_argument("--card-only", action="store_true", help="read the card, do not ask the endpoint anything")
+    scan.add_argument("--allow-remote", action="store_true", help="only for systems you are authorised to test")
+    scan.add_argument("--json", action="store_true", help="print hopscope.scan/v1 JSON")
+    scan.add_argument("--sarif", metavar="FILE", help="write SARIF 2.1.0 findings to FILE")
+    scan.add_argument("--fail-on", choices=("low", "medium", "high"), default="high",
+                      help="exit 1 when a finding at or above this severity is present (default: high)")
     from hopscope.audit import cli as audit_cli
 
     audit_cli.add_parser(sub)
+    from hopscope.reach import cli as reach_cli
+
+    reach_cli.add_parsers(sub)
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 0
     if args.command == "audit":
         return audit_cli.run(args)
+    if args.command == "record":
+        return reach_cli.run_record(args)
+    if args.command == "reach":
+        return reach_cli.run_reach(args)
     if args.command == "probe":
         return _probe(args)
+    if args.command == "scan":
+        return _scan(args)
     from hopscope.range.demo import run_demo, run_demo_ensemble, summarize
     from hopscope.tools.authority import tier
 

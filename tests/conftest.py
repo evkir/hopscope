@@ -8,7 +8,7 @@ import pytest
 
 def _blocked(*_a: object, **_k: object) -> NoReturn:
     raise RuntimeError(
-        "network access is forbidden in hopscope tests (mark with @pytest.mark.live; dvaa allows loopback only)"
+        "network access is forbidden in hopscope tests (mark with @pytest.mark.live; dvaa and loopback allow loopback only)"
     )
 
 
@@ -37,7 +37,7 @@ def _loopback_resolve(real):
 def _no_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if request.node.get_closest_marker("live"):
         return
-    if request.node.get_closest_marker("dvaa"):
+    if request.node.get_closest_marker("dvaa") or request.node.get_closest_marker("loopback"):
         monkeypatch.setattr(socket.socket, "connect", _loopback_connect(socket.socket.connect))
         monkeypatch.setattr(socket.socket, "connect_ex", _loopback_connect(socket.socket.connect_ex))
         monkeypatch.setattr(socket, "getaddrinfo", _loopback_resolve(socket.getaddrinfo))
