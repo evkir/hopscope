@@ -38,7 +38,7 @@ def to_dict(result: Result, known: frozenset[str]) -> dict[str, Any]:
         "findings": [
             {"rule": f.rule, "name": RULES[f.rule].name, "severity": f.severity.label, "caller": f.caller,
              "path": list(f.path), "server": f.server, "tool": f.tool, "effect": f.effect, "detail": f.detail,
-             "count": f.count, "ambiguous": f.ambiguous, "failed": f.failed, "known": f.key in known, "key": f.key}
+             "count": f.count, "ambiguous": f.ambiguous, "failed": f.failed, "unanswered": f.unanswered, "known": f.key in known, "key": f.key}
             for f in result.findings
         ],
         "not_seen": result.blind,
@@ -48,7 +48,7 @@ def to_dict(result: Result, known: frozenset[str]) -> dict[str, Any]:
 def format_text(result: Result, known: frozenset[str]) -> str:
     lines = [f"{len(result.agents)} agents, {result.sends} delegations, {result.calls} tool calls", ""]
     for f in result.findings:
-        flags = "".join((f"  x{f.count}" if f.count > 1 else "", "  (call failed)" if f.failed else "",
+        flags = "".join((f"  x{f.count}" if f.count > 1 else "", "  (call failed)" if f.failed else "", "  (no answer seen)" if f.unanswered else "",
                          "  (ambiguous)" if f.ambiguous else "",
                          "  (known)" if f.key in known else ""))
         lines.append(f"{f.severity.name:<6} {f.rule}  {_safe(' -> '.join(f.path))} -> {_safe(f.tool)} [{f.effect}]{flags}")
@@ -70,7 +70,7 @@ def to_sarif(result: Result, known: frozenset[str]) -> dict[str, Any]:
                                                  "fullyQualifiedName": f"{'/'.join(f.path)}/{f.tool}"}]}],
             "partialFingerprints": {"hopscopeReach/v1": f.key},
             "baselineState": "unchanged" if f.key in known else "new",
-            "properties": {"effect": f.effect, "count": f.count, "ambiguous": f.ambiguous, "failed": f.failed, "server": f.server},
+            "properties": {"effect": f.effect, "count": f.count, "ambiguous": f.ambiguous, "failed": f.failed, "unanswered": f.unanswered, "server": f.server},
         }
 
     return {

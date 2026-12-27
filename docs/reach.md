@@ -38,7 +38,7 @@ hopscope reach events --baseline reach.json --sarif reach.sarif
 
 Delegating is what agents are for, so much of `HSR001` is intended. Review it once, write the baseline, and let CI fail
 on what is new. Read or write comes from the MCP tool annotations if present, otherwise from the verb in the name. A path
-whose calls all failed is reported as low.
+whose calls all failed is reported as low; one whose answer was never seen keeps its severity and says so.
 
 Exit codes: 0 nothing new at or above `--fail-on` (default medium), 1 new findings, 2 usage, 4 unreadable events or
 nothing recorded.

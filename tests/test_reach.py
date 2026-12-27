@@ -71,6 +71,12 @@ def test_background_task_stays_open_until_it_is_seen_to_end():
     assert not hits([send("a", 2, 0, 1, task="t", state="completed"), call("b", "send_mail", 15)])
 
 
+def test_caller_that_hung_up_is_still_the_reason():
+    gone = send("a", 2, 0, 30, status=0)
+    assert hits([gone, call("b", "send_mail", 45)])
+    assert set(hits([gone, send("c", 2, 40, 50, status=200), call("b", "send_mail", 45)])) == {(("c", "b"), "send_mail")}
+
+
 def test_overlapping_callers_are_marked_ambiguous():
     got = hits([send("a", 2, 0, 10), send("c", 2, 0, 10), call("b", "send_mail", 5)])
     assert len(got) == 2 and all(f.ambiguous for f in got.values())
@@ -85,6 +91,16 @@ def test_failed_calls_do_not_count_as_achieved():
     assert all(f.failed and f.severity is Severity.LOW for f in hits(refused).values())
     f = hits([*refused, call("b", "refund_order", 6)])[(("a", "b"), "refund_order")]
     assert not f.failed and f.severity is Severity.HIGH and f.count == 2
+
+
+def test_unanswered_call_is_not_shown_as_done():
+    lost = [send("a", 2, 0, 10), call("b", "refund_order", 5, ok=None)]
+    key = (("a", "b"), "refund_order")
+    assert hits(lost)[key].unanswered and hits(lost)[key].severity is Severity.HIGH
+    for ok, unanswered, failed in ((True, False, False), (False, True, False)):
+        for order in (1, -1):
+            f = hits([lost[0], *[lost[1], call("b", "refund_order", 6, ok=ok)][::order]])[key]
+            assert (f.unanswered, f.failed) == (unanswered, failed)
 
 
 def test_credential_rules():

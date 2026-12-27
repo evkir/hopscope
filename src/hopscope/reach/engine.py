@@ -63,6 +63,8 @@ class Finding:
     ambiguous: bool = False
     #: Every call on this path came back as an error (refused or broken): tried, not achieved.
     failed: bool = False
+    #: No call on this path was seen to succeed, and at least one never got an answer.
+    unanswered: bool = False
 
     @property
     def key(self) -> str:
@@ -99,6 +101,10 @@ def effect_of(tool: str, hints: dict[str, Any]) -> str:
     return "read" if any(w in _READ for w in words) else "unknown"
 
 
+def _done(f: Finding) -> bool:
+    return not f.failed and not f.unanswered
+
+
 def _windows(events: list[dict[str, Any]], owner: dict[str, str]) -> tuple[list[_Window], set[str]]:
     ended: dict[tuple[str, str], float] = {}
     for e in events:
@@ -117,6 +123,9 @@ def _windows(events: list[dict[str, Any]], owner: dict[str, str]) -> tuple[list[
         end = e["t1"]
         if e.get("task") and e.get("state") and e["state"] not in IDLE_STATES:
             end = max(end, ended.get((to, e["task"]), math.inf))
+        elif e.get("status") == 0:  # the caller hung up; the agent may work on until it is asked again
+            end = min((o["t0"] for o in events if o["kind"] == "send" and o["t0"] > end and owner.get(origin(o["to"])) == agent),
+                      default=math.inf)
         auth = e.get("auth")
         out.append(_Window(e["agent"], agent, e["t0"], end, auth.get("fp") if isinstance(auth, dict) else None))
     return out, unknown
@@ -166,13 +175,14 @@ def analyse(events: Iterable[dict[str, Any]]) -> Result:
             found[f.key] = f
             return
         found[f.key] = replace(old, severity=max(old.severity, f.severity), count=old.count + 1,
-                               ambiguous=old.ambiguous and f.ambiguous, failed=old.failed and f.failed)
+                               ambiguous=old.ambiguous and f.ambiguous, failed=old.failed and f.failed,
+                               unanswered=not (_done(old) or _done(f)) and (old.unanswered or f.unanswered))
 
     calls = [e for e in events if e["kind"] == "call"]
     for c in calls:
         tool: Tool = (c["server"], c["tool"])
         effect = effect_of(c["tool"], hints.get(tool, {}))
-        failed = c.get("ok") is False
+        failed, unanswered = c.get("ok") is False, c.get("ok") is None
         paths = _paths(c["agent"], c["t0"], windows, (c["agent"],))
         ambiguous = len({tuple(w.caller for w in p) for p in paths}) > 1
         fp = c["auth"].get("fp") if isinstance(c.get("auth"), dict) else None
@@ -188,16 +198,16 @@ def analyse(events: Iterable[dict[str, Any]]) -> Result:
                     sev = {"write": Severity.HIGH, "unknown": Severity.MEDIUM, "read": Severity.LOW}[effect]
                     own = len(reach[w.caller])
                     detail = f"{w.caller} was offered {own} tool{'s' * (own != 1)}, not this one" if own else f"no MCP tools of {w.caller} were seen"
-                    add(Finding("HSR001", sev, w.caller, sub, *tool, effect, detail, ambiguous=ambiguous, failed=failed))
+                    add(Finding("HSR001", sev, w.caller, sub, *tool, effect, detail, ambiguous=ambiguous, failed=failed, unanswered=unanswered))
             last = p[-1]
             edge = (last.caller, c["agent"])
             if last.fp is None:
                 sev = Severity.MEDIUM if effect == "read" else Severity.HIGH
                 own_cred = "; the tool call itself carried one" if fp else ""
                 add(Finding("HSR002", sev, last.caller, edge, *tool, effect,
-                            f"the request from {last.caller} carried no credential header{own_cred}", ambiguous=ambiguous, failed=failed))
+                            f"the request from {last.caller} carried no credential header{own_cred}", ambiguous=ambiguous, failed=failed, unanswered=unanswered))
             elif fp == last.fp:
                 add(Finding("HSR003", Severity.MEDIUM, last.caller, edge, *tool, effect,
-                            f"{c['agent']} called {c['server']} with the credential {last.caller} sent it", ambiguous=ambiguous, failed=failed))
+                            f"{c['agent']} called {c['server']} with the credential {last.caller} sent it", ambiguous=ambiguous, failed=failed, unanswered=unanswered))
     ordered = sorted(found.values(), key=lambda f: (-int(f.severity), f.rule, f.path, f.tool))
     return Result(ordered, agents, len(windows), len(calls), blind)

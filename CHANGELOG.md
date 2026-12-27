@@ -12,6 +12,8 @@
   agent that is not in its own reach, `HSR002` a tool was executed for a request without a credential header,
   `HSR003` a received credential was passed on. Baseline file, JSON, SARIF with `baselineState`; exit 1 on new
   findings, 4 when nothing was recorded. Says what it could not see (https, agents not recorded).
+- `scripts/accept/run.sh`: acceptance on a third-party system: the airbnb_planner_multiagent sample of a2a-samples at a
+  pinned commit, agents unmodified, decisions made by a local Ollama model.
 - `hopscope scan URL...`: reads the AgentCard and asks the endpoint for a random task id without a credential.
   `HSS001` it answered, `HSS002` the card instructs its reader, `HSS003` it declares authentication and answered
   without it, `HSS004` none declared and none shown, `HSS005` an `http://` interface outside this machine.
