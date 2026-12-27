@@ -38,6 +38,7 @@ addopts = "-ra --strict-markers -m 'not live and not dvaa'"
 markers = [
     "live: needs real network / Ollama; excluded by default",
     "dvaa: brings up labs/dvaa-chain with docker compose; excluded by default (pytest -m dvaa)",
+    "loopback: starts local processes and talks to them on 127.0.0.1; runs by default",
 ]
 
 [tool.ruff]

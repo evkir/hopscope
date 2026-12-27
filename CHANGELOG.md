@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+- `hopscope record --agent NAME --out DIR [--serves URL] -- COMMAND`: runs an agent with its A2A and MCP traffic
+  tapped and its code unchanged. HTTP goes through a loopback proxy that belongs to that agent, so the caller of
+  every request is known; stdio MCP servers are tapped by shims on the agent's PATH. Reads A2A v0.3 and v1.0
+  JSON-RPC, the REST send paths, and MCP over stdio, streamable HTTP and HTTP+SSE. Writes `hopscope.reach/v1`:
+  tool and argument names, task states, times, and a salted fingerprint of the credential; no values or text.
+- `hopscope reach`: joins the events into delegation paths. `HSR001` a caller got a tool executed through another
+  agent that is not in its own reach, `HSR002` a tool was executed for a request without a credential header,
+  `HSR003` a received credential was passed on. Baseline file, JSON, SARIF with `baselineState`; exit 1 on new
+  findings, 4 when nothing was recorded. Says what it could not see (https, agents not recorded).
+- `scripts/accept/run.sh`: acceptance on a third-party system: the airbnb_planner_multiagent sample of a2a-samples at a
+  pinned commit, agents unmodified, decisions made by a local Ollama model.
+- `hopscope scan URL...`: reads the AgentCard and asks the endpoint for a random task id without a credential.
+  `HSS001` it answered, `HSS002` the card instructs its reader, `HSS003` it declares authentication and answered
+  without it, `HSS004` none declared and none shown, `HSS005` an `http://` interface outside this machine.
+
 ## [0.3.0] - 2026-12-15
 
 Production core: `hopscope audit` gates the recorded A2A traffic of any multi-agent system in CI,
