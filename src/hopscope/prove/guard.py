@@ -29,6 +29,7 @@ class Refused(PermissionError):
 class _State:
     installed = False
     log: list[str] | None = None
+    off = False
 
 
 def _hook(event: str, args: tuple[Any, ...]) -> None:
@@ -50,8 +51,16 @@ def _hook(event: str, args: tuple[Any, ...]) -> None:
     raise Refused(f"hopscope prove refused: {what}")
 
 
+def isolated() -> None:
+    """This process runs in a throwaway container: let the project's code touch files and start processes."""
+    _State.off = True
+
+
 @contextmanager
 def no_side_effects() -> Iterator[list[str]]:
+    if _State.off:
+        yield []
+        return
     if not _State.installed:
         sys.addaudithook(_hook)
         _State.installed = True

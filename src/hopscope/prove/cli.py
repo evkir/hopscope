@@ -16,7 +16,11 @@ def add_parser(sub: Any) -> None:
     p = sub.add_parser("prove", help="show that an approval gate is lost when an agent hands work on (OpenAI Agents SDK, Google ADK)",
                        description="Imports your agents, so run it on your own project only. The model is scripted and tool bodies are "
                                    "replaced: no keys, no model calls, no tool effects.")
-    p.add_argument("agent", metavar="FILE.py:NAME", help="the root agent: FILE.py:NAME or package.module:NAME")
+    p.add_argument("agent", metavar="FOLDER|FILE.py:NAME", help="a project folder (finds its root agents), or one root agent: FILE.py:NAME or package.module:NAME")
+    p.add_argument("--stand-ins", action="store_true",
+                   help="load the project without its dependencies: missing packages and variables get inert stand-ins, which are listed")
+    p.add_argument("--isolated", action="store_true",
+                   help="do not refuse files, processes and connections to the project's callbacks; only in a throwaway container without network")
     p.add_argument("--args", action="append", default=[], metavar="TOOL=JSON", help="arguments for a tool, if approval depends on them (repeatable)")
     p.add_argument("--context", metavar="FILE.py:NAME", help="run context (OpenAI Agents SDK) or session state dict (ADK), if your code reads it; "
                                                              "a class or function is called without arguments")
@@ -43,7 +47,7 @@ def _given(items: list[str]) -> dict[str, dict[str, Any]]:
 
 
 def run_prove(args: argparse.Namespace) -> int:
-    from hopscope.prove.load import LoadError, adapter_for, load_object
+    from hopscope.prove.load import LoadError, adapter_for, load_object, load_with_stand_ins
     from hopscope.prove.report import baseline_doc, format_text, load_baseline, to_dict, to_sarif
     from hopscope.prove.run import prove
     from hopscope.scan.findings import Severity
@@ -56,14 +60,28 @@ def run_prove(args: argparse.Namespace) -> int:
     if args.max_depth < 1 or args.max_paths < 1:
         print("error: --max-depth and --max-paths must be >= 1", file=sys.stderr)
         return 2
+    if Path(args.agent).is_dir():
+        from hopscope.prove.folder import run_folder
+
+        return run_folder(args)
     was = logging.root.manager.disable
+    if args.isolated:
+        from hopscope.prove.guard import isolated
+
+        isolated()
     try:
         known = load_baseline(Path(args.baseline)) if args.baseline else frozenset()
         with contextlib.redirect_stdout(sys.stderr):  # what the project prints must not end up in the report
             context = load_object(args.context, call_classes=True) if args.context else None
-            adapter = adapter_for(load_object(args.agent), context)
+            replaced: list[str] = []
+            if args.stand_ins:
+                obj, replaced = load_with_stand_ins(args.agent, Path.cwd())
+            else:
+                obj = load_object(args.agent)
+            adapter = adapter_for(obj, context)
             logging.disable(logging.CRITICAL)
             result = asyncio.run(prove(adapter, given=given, depth=args.max_depth, limit=args.max_paths))
+            result.replaced = replaced
         if args.write_baseline:
             Path(args.write_baseline).write_text(json.dumps(baseline_doc(result), indent=2) + "\n", encoding="utf-8")
         if args.sarif:

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import inspect
+import signal
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +18,94 @@ class LoadError(ValueError):
     pass
 
 
-def load_object(spec: str, *, call_classes: bool = False) -> Any:
-    """``path/to/app.py:name`` or ``package.module:name``. A function without required arguments is called."""
+_CALL_TIMEOUT = 60
+
+
+def load_with_stand_ins(spec: str, base: Path) -> tuple[Any, list[str]]:
+    """Like :func:`load_object`, for a project whose dependencies are not installed. Also returns what was replaced.
+
+    If the name is a function, it is called with stand-in arguments; the agent is the one it returns or the first it runs.
+    """
+    from hopscope.prove.stub import Captured, capture_runs, fill_env, fill_import, forget, stand_ins
+
+    base = base.resolve()
+    file = Path(spec.rpartition(":")[0])
+    filled: list[str] = []
+    with stand_ins(file.resolve(), base) as finder, capture_runs(file.resolve(), base):
+        while True:
+            given: list[str] = []
+            try:
+                obj = _find(spec)
+                if inspect.isfunction(obj):
+                    obj = _agent_from(obj, given)
+            except Captured as got:
+                obj = got.agent
+                given.append("agent taken from a run the project starts")
+            except LoadError as exc:
+                cause = exc.__cause__
+                name = None
+                if cause is not None and len(filled) < 50:
+                    name = f"${v}" if (v := fill_env(cause)) else fill_import(cause)
+                if name is None:
+                    raise
+                filled.append(name)
+                forget(base)
+                continue
+            return obj, sorted({n.split(".")[0] for n in finder.replaced}) + filled + given
+
+
+def _is_agent(obj: Any) -> bool:
+    return any(c.__module__.startswith(("google.adk.agents", "google.adk.apps")) or c.__module__ == "agents.agent" for c in type(obj).__mro__)
+
+
+def _agent_from(func: Any, given: list[str]) -> Any:
+    """Call a function of the project, without side effects, until it returns or runs an agent."""
+    from hopscope.prove.guard import no_side_effects
+    from hopscope.prove.stub import argument
+
+    args: list[Any] = []
+    kwargs: dict[str, Any] = {}
+    for p in inspect.signature(func).parameters.values():
+        if p.default is not p.empty or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+            continue
+        value = argument(p.name, p.annotation)
+        given.append(f"argument {p.name}")
+        if p.kind is p.KEYWORD_ONLY:
+            kwargs[p.name] = value
+        else:
+            args.append(value)
+
+    async def wait(this: Any) -> Any:
+        return await this
+
+    def late(*_: Any) -> None:
+        raise TimeoutError(f"no agent after {_CALL_TIMEOUT} s")
+
+    alarm = hasattr(signal, "SIGALRM") and threading.current_thread() is threading.main_thread()
+    before = signal.signal(signal.SIGALRM, late) if alarm else None
+    refused: list[str] = []
+    try:
+        if alarm:
+            signal.alarm(_CALL_TIMEOUT)
+        with no_side_effects() as refused:
+            got = func(*args, **kwargs)
+            if inspect.isawaitable(got):
+                got = asyncio.run(wait(got))
+    except (Exception, SystemExit) as exc:
+        why = f"; refused: {', '.join(dict.fromkeys(refused))}" if refused else ""
+        raise LoadError(f"{func.__name__}() failed: {type(exc).__name__}: {exc}{why}") from exc
+    finally:
+        if alarm:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, before)
+    for one in got if isinstance(got, (tuple, list)) else [got]:
+        if _is_agent(one):
+            return one
+    raise LoadError(f"{func.__name__}() neither returned nor ran an agent")
+
+
+def _find(spec: str) -> Any:
+    """Import the module and look the name up."""
     target, sep, attr = spec.rpartition(":")
     if not sep or not target or not attr:
         raise LoadError("give it as FILE.py:NAME or package.module:NAME")
@@ -37,7 +126,7 @@ def load_object(spec: str, *, call_classes: bool = False) -> Any:
             sys.path.remove(p)
         sys.path.insert(0, p)
     try:
-        obj: Any = importlib.import_module(target)
+        obj: Any = _import(target, file)
     except (Exception, SystemExit) as exc:
         raise LoadError(f"importing {target} failed: {type(exc).__name__}: {exc}") from exc
     if file is not None and Path(getattr(obj, "__file__", None) or "/").resolve() != file:
@@ -47,6 +136,13 @@ def load_object(spec: str, *, call_classes: bool = False) -> Any:
             obj = getattr(obj, name)
         except AttributeError as exc:
             raise LoadError(f"{target} has no {attr}") from exc
+    return obj
+
+
+def load_object(spec: str, *, call_classes: bool = False) -> Any:
+    """``path/to/app.py:name`` or ``package.module:name``. A function without required arguments is called."""
+    obj = _find(spec)
+    attr = spec.rpartition(":")[2]
     if inspect.isfunction(obj) or (inspect.isclass(obj) and call_classes):
         required = [p.name for p in inspect.signature(obj).parameters.values()
                     if p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
@@ -60,6 +156,20 @@ def load_object(spec: str, *, call_classes: bool = False) -> Any:
             obj.close()
             raise LoadError(f"{attr} is async; give an agent or a plain function that returns one")
     return obj
+
+
+def _import(target: str, file: Path | None) -> Any:
+    """A folder without ``__init__.py`` whose files import each other relatively is still a package."""
+    up = file.parent if file is not None else None
+    while True:
+        try:
+            return importlib.import_module(target)
+        except ImportError as exc:
+            if up is None or up.parent == up or target.count(".") > 5 or "relative import" not in str(exc):
+                raise
+            sys.modules.pop(target, None)
+            target, up = f"{up.name}.{target}", up.parent
+            sys.path.insert(0, str(up))
 
 
 def adapter_for(obj: Any, context: Any = None) -> Adapter:

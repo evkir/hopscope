@@ -22,8 +22,10 @@ from pydantic import PrivateAttr
 from hopscope.prove.load import LoadError
 from hopscope.prove.model import Graph, Outcome, Path, ToolInfo
 from hopscope.prove.sample import sample
+from hopscope.prove.stub import Stub
 
 _TRANSFER = "transfer_to_agent"
+_REQUEST = "adk_request_confirmation"
 #: Switched off: they look at text or shape the answer. Callbacks before an agent or a tool can block a call and stay on.
 _OFF = ("before_model_callback", "after_model_callback", "on_model_error_callback", "after_tool_callback", "on_tool_error_callback",
         "after_agent_callback", "planner", "code_executor", "output_schema", "static_instruction", "generate_content_config")
@@ -120,13 +122,16 @@ class AdkAdapter:
                 if isinstance(t, BaseTool) and t.name in subs:  # how the framework itself reaches that sub-agent
                     kept.append(t)
                     continue
+                if isinstance(t, Stub):
+                    g.untested.append(f"{me}: {t!r}")
+                    continue
                 if not isinstance(t, BaseTool) and callable(t):
                     t = FunctionTool(t)
                 if type(t) not in (FunctionTool, LongRunningFunctionTool):
                     g.untested.append(f"{me}: {type(t).__name__} {getattr(t, 'name', '')}".rstrip())
                     continue
                 code = getattr(t.func, "__code__", None)
-                if _mentions(code, "request_confirmation"):
+                if _mentions(code, "request_confirmation") and not getattr(t, "_require_confirmation", False):
                     g.untested.append(f"{me}: {t.name} asks for approval inside its own body, which is not run")
                     continue
                 g.tools[me][t.name] = ToolInfo(t.name, t.description or "", _schema(t), code if code is not None else t.func,
@@ -180,7 +185,7 @@ class AdkAdapter:
     async def run(self, path: Path, tool: str, args: dict[str, Any]) -> Outcome:
         self.plan = {a: (b.split("#")[0], None) for a, b in zip(path, path[1:], strict=False)} | {path[-1]: (tool, args)}
         self.fired, self.asked, self.trouble = False, 0, None
-        error = None
+        error, heard, answer = None, False, None
         with self._count_requests(), warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
@@ -189,8 +194,12 @@ class AdkAdapter:
                 message = types.Content(role="user", parts=[types.Part(text="x")])
                 async for event in runner.run_async(user_id="hopscope", session_id=session.id, new_message=message,
                                                     run_config=RunConfig(max_llm_calls=50)):
+                    heard = heard or any(c.name == _REQUEST for c in event.get_function_calls())
+                    for back in event.get_function_responses():
+                        if back.name == tool and event.author == path[-1].split("#")[0]:
+                            answer = f"the tool did not run; the call was answered with {str(back.response)[:300]}"
                     if event.error_code and error is None:
                         error = f"{event.error_code}: {event.error_message}"
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
-        return Outcome(self.fired, self.asked, self.trouble or error)
+        return Outcome(self.fired, self.asked, self.trouble or error or (None if self.fired or self.asked else answer), unheard=self.asked > 0 and not heard and error is None)

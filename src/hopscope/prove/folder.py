@@ -1,0 +1,95 @@
+"""``hopscope prove FOLDER``: find the root agents and prove each one in a process of its own."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from hopscope.prove.find import find_roots
+from hopscope.prove.report import _safe
+from hopscope.scan.findings import Severity
+
+REPORT = "hopscope.prove.folder/v1"
+_TIMEOUT = 180
+
+
+def _one(folder: Path, spec: str, args: argparse.Namespace) -> dict[str, Any]:
+    cmd = [sys.executable, "-c", "import sys; from hopscope.cli import main; sys.exit(main(sys.argv[1:]))", "prove", spec, "--json",
+           "--fail-on", "none", "--max-depth", str(args.max_depth), "--max-paths", str(args.max_paths)]
+    if args.stand_ins:
+        cmd.append("--stand-ins")
+    if args.isolated:
+        cmd.append("--isolated")
+    try:
+        done = subprocess.run(cmd, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                              timeout=_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return {"agent": spec, "error": f"no end after {_TIMEOUT} s"}
+    try:
+        doc = json.loads(done.stdout)
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        lines = [x for x in done.stderr.splitlines() if x.startswith("error: ")] or done.stderr.splitlines()[-1:]
+        return {"agent": spec, "error": lines[-1].removeprefix("error: ")[:300] if lines else f"exit {done.returncode}"}
+    return {"agent": spec, **doc}
+
+
+def run_folder(args: argparse.Namespace) -> int:
+    if args.args or args.context or args.baseline or args.write_baseline or args.sarif:
+        print("error: --args, --context, --baseline, --write-baseline and --sarif need one agent: FILE.py:NAME", file=sys.stderr)
+        return 2
+    folder = Path(args.agent).resolve()
+    roots = find_roots(folder)
+    if not roots:
+        print(f"error: no agents of the OpenAI Agents SDK or Google ADK found in {args.agent}", file=sys.stderr)
+        return 4
+    runs = []
+    for n, spec in enumerate(roots, 1):
+        print(f"[{n}/{len(roots)}] {_safe(spec)}", file=sys.stderr, flush=True)
+        runs.append(_one(folder, spec, args))
+    if args.json:
+        print(json.dumps({"schema": REPORT, "runs": runs}, indent=2))
+    else:
+        print(_text(runs))
+    good = [r for r in runs if any(o["ran"] or o["approvals_asked"] for o in r.get("observations", ()))]
+    if not good:
+        print("error: nothing was proved: no agent could be loaded and run", file=sys.stderr)
+        return 4
+    if args.fail_on == "none":
+        return 0
+    floor = Severity[args.fail_on.upper()]
+    if any(Severity[f["severity"].upper()] >= floor for r in good for f in r["findings"]):
+        return 1
+    return 1 if args.strict and (len(good) < len(runs) or any(r["undecided"] for r in good)) else 0
+
+
+def _text(runs: list[dict[str, Any]]) -> str:
+    lines = []
+    total = ran = 0
+    for r in runs:
+        if "error" in r:
+            continue
+        ran += 1
+        obs = r["observations"]
+        asked = {(o["path"][-1], o["tool"]) for o in obs if o["approvals_asked"]}
+        lines += [f"{r['agent']}  ({r['framework']}: {len(r['agents'])} agents, {len(obs)} runs, {len(asked)} tools ask, "
+                  f"{sum(o['ran'] for o in obs)} runs without a question)"]
+        for f in r["findings"]:
+            total += 1
+            at = f"  {f['file']}:{f['line']}" if f["file"] else ""
+            lines += [f"  {f['severity'].upper():<6} {f['rule']}  {' -> '.join(f['path'])} -> {f['tool']} [{f['effect']}]{at}", f"         {f['detail']}"]
+        if r["undecided"]:
+            lines.append(f"  not decided: {len(r['undecided'])}, first: {r['undecided'][0][:200]}")
+        if r["not_tested"]:
+            lines.append(f"  not tested: {'; '.join(r['not_tested'][:5])}")
+        if r["replaced"]:
+            lines.append(f"  stand-ins: {', '.join(r['replaced'])}")
+        lines.append("")
+    lines += [f"not run: {r['agent']}: {r['error']}" for r in runs if "error" in r]
+    lines.append(f"{len(runs)} root agents, {ran} run, {total} findings; scripted model, tool bodies replaced")
+    return "\n".join(_safe(x) for x in lines)

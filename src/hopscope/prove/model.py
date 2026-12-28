@@ -1,16 +1,19 @@
 """What an adapter must provide, and how its observations become findings.
 
 Nothing here trusts a declaration. A tool is gated for an agent if the framework was seen asking for approval; the
-gate is bypassed if the same action was seen running, on another path, with nobody asked.
+gate is bypassed if the same action was seen running, on another path, with nobody asked. A gate is unanswerable if the
+framework asked inside and the request never came out of the run.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from hopscope.reach.effect import effect_of, from_description
+from hopscope.prove.body import acts
+from hopscope.reach.effect import effect_of, from_description, hard_to_undo
 from hopscope.scan.findings import Severity
 
 Path = tuple[str, ...]
@@ -28,6 +31,8 @@ RULES = {
     for r in (
         Rule("HSP001", "GateBypassed", "A tool that needs approval on an agent ran without it after that agent handed the work on"),
         Rule("HSP002", "InconsistentGate", "The same action needs approval on one path and runs without it on another"),
+        Rule("HSP003", "UnanswerableGate", "A tool asks for approval where nobody can answer, so on this path it can never run"),
+        Rule("HSP004", "NoGate", "An action that runs code or is hard to undo ran and nobody was asked"),
     )
 }
 
@@ -63,6 +68,8 @@ class Outcome:
     fired: bool = False
     asked: int = 0
     error: str | None = None
+    #: Approval was asked inside the run, but no request reached whoever started it.
+    unheard: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +112,8 @@ class Result:
     undecided: list[str] = field(default_factory=list)
     ungated: list[tuple[Path, ToolInfo]] = field(default_factory=list)
     truncated: bool = False
+    #: Packages and variables of the project that were replaced to load it.
+    replaced: list[str] = field(default_factory=list)
 
 
 def paths_from(graph: Graph, *, depth: int, limit: int) -> tuple[list[Path], bool]:
@@ -125,6 +134,7 @@ def paths_from(graph: Graph, *, depth: int, limit: int) -> tuple[list[Path], boo
     return out, cut
 
 
+_READ_ONLY = re.compile(r"\bread[- ]?only\b", re.IGNORECASE)
 _ARGS = {"large": " (sample arguments with large values)", "given": " (arguments from --args)"}
 
 
@@ -152,7 +162,17 @@ def judge(result: Result) -> None:
             old = found.get((r.path, r.tool.name))
             if old is None or (f.severity, f.rule == "HSP001") > (old.severity, old.rule == "HSP001"):
                 found[(r.path, r.tool.name)] = f
-    result.findings = sorted(found.values(), key=lambda f: (-int(f.severity), f.rule, len(f.path), f.path, f.tool.name))
+    for o in asked:
+        if o.outcome.unheard:
+            found.setdefault((o.path, o.tool.name), Finding(
+                "HSP003", Severity.MEDIUM, o.path, o.tool, o.path[-1], o.tool.name,
+                f"{o.path[-1]} asks for approval, but the request never comes out of the run: nobody can say yes, "
+                f"so {o.tool.name} never runs on this path"))
+
+    def order(f: Finding) -> tuple[Any, ...]:
+        return (-int(f.severity), f.rule, len(f.path), f.path, f.tool.name)
+
+    result.findings = sorted(found.values(), key=order)
 
     for o in seen:
         if not o.outcome.fired and not o.outcome.asked:
@@ -164,13 +184,29 @@ def judge(result: Result) -> None:
         if not any(same_action(t, g) for g in gated):
             result.undecided.append(f"{t.name}: a function decides on approval and it never asked for the sample "
                                     f"arguments; pass real ones with --args '{t.name}={{...}}'")
-    shown: set[Path] = set()
+    gates = {o.path[-1]: (o.path[-1], o.tool.name) for o in reversed(asked)}
+    maybe = [o.tool for o in seen if o.tool.conditional]  # a function decides: undecided, not free
+    shown: set[tuple[str, str]] = set()
     for o in ran:
         key = (o.path[-1], o.tool.name)
-        if key in shown or o.tool.effect not in ("write", "exec") or any(same_action(o.tool, g) for g in gated):
+        if key in shown or o.tool.effect not in ("write", "exec") or any(same_action(o.tool, g) for g in [*gated, *maybe]):
             continue
         shown.add(key)
-        result.ungated.append((o.path, o.tool))
+        if o.tool.effect != "exec" and not hard_to_undo(o.tool.name):
+            result.ungated.append((o.path, o.tool))
+            continue
+        like = gates.get(o.path[-1]) or next(iter(gates.values()), None)
+        severity = Severity.LOW if like is None else Severity.HIGH if o.tool.effect == "exec" else Severity.MEDIUM
+        does, call = acts(o.tool.file, o.tool.line)
+        note = {"acts": f"; its code calls {call}", "unknown": f"; it hands on to {call}, not followed" if call else "",
+                "nothing": "; its own code reaches nothing outside, so it may be a placeholder"}[does]
+        if does == "nothing":
+            severity = Severity.LOW
+        elif _READ_ONLY.search(o.tool.description):
+            severity, note = Severity.LOW, note + "; its description says read-only, not checked"
+        why = f"although {like[0]} asks before {like[1]}" if like else "and no other tool of this system asks either"
+        result.findings.append(Finding("HSP004", severity, o.path, o.tool, *(like or ("", "")), f"it ran and nobody was asked, {why}{note}"))
+    result.findings.sort(key=order)
 
 
 def labels_for(tool: ToolInfo, tools: Iterable[ToolInfo], given: dict[str, dict[str, Any]]) -> tuple[str, ...]:

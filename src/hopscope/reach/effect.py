@@ -15,13 +15,18 @@ EFFECTS = ("read", "write", "exec", "unknown")
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _EXEC = frozenset("exec shell bash powershell cmd eval subprocess".split())
 _RUN = frozenset("run execute invoke start launch".split())
-_CODE = frozenset("command commands code script scripts python javascript terminal program sql".split())
+_CODE = frozenset("command commands code script scripts python javascript terminal program sql cypher query".split())
 _READ = frozenset("get list search query read find fetch describe show lookup view count check status".split())
 _WRITE = frozenset(
     "create add insert write update edit set put patch delete remove drop send post publish pay transfer refund charge "
     "buy purchase order book cancel approve execute run deploy install grant revoke upload move rename commit "
     "push merge submit invoke kill reset assign unassign star unstar fork hide unhide resolve unresolve dismiss mark "
+    "save start stop restart switch schedule persist terminate destroy "
     "enable disable archive unarchive close reopen lock unlock subscribe unsubscribe manage reprioritize".split()
+)
+_HARD = frozenset(
+    "send post publish pay payout transfer refund charge buy purchase book delete remove drop cancel deploy grant revoke "
+    "reset kill terminate destroy merge".split()
 )
 _JOIN = frozenset({"and", "or"})
 _DOC_EXEC = re.compile(
@@ -43,6 +48,11 @@ def from_name(tool: str) -> str:
     if have & _WRITE and not (first_read and not have & _JOIN):  # get_commit reads, list_and_delete does not
         return "write"
     return "read" if have & _READ else "unknown"
+
+
+def hard_to_undo(tool: str) -> bool:
+    """The name says that money, a message, access or data is at stake. ``get_refund`` is not."""
+    return from_name(tool) == "write" and bool(set(_words(tool)) & _HARD)
 
 
 def from_description(text: object) -> str:

@@ -26,7 +26,7 @@ refunds. Exit code 1 fails CI. Run it inside your project's environment:
 uv run --with git+https://github.com/evkir/hopscope hopscope prove app.py:manager
 ```
 
-See [docs/prove.md](docs/prove.md). For what happens in recorded traffic, see
+`hopscope prove .` finds the root agents of a project by itself. See [docs/prove.md](docs/prove.md). For what happens in recorded traffic, see
 [`hopscope reach`](#what-did-an-agent-get-done-through-others).
 
 ## The range
