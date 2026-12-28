@@ -128,6 +128,49 @@ def test_addresses_look_right():
     assert got == {"to": "a@example.com", "callback_url": "https://example.com", "body": "x", "cc": ["a@example.com"]}
 
 
+def test_survey_finds_tools_that_act_and_do_not_ask(monkeypatch, tmp_path, capsys):
+    import importlib.util
+    import io
+    import tarfile
+
+    path = Path(__file__).parents[1] / "scripts" / "survey" / "find.py"
+    spec = importlib.util.spec_from_file_location("survey_find", path)
+    find = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(find)
+    agent = ("from google.adk.agents import Agent\nfrom google.adk.tools import FunctionTool\nfrom .t import pay, send_email, reset_password, get_x\n"
+             "gated = FunctionTool(pay, require_confirmation=True)\nroot_agent = Agent(name='r', tools=[gated, send_email, reset_password, get_x])\n")
+    tools = ("import requests\ndef pay(x):\n    requests.post(x)\ndef send_email(x):\n    requests.post(x)\n"
+             "def reset_password(x):\n    return {}\ndef get_x(x):\n    requests.get(x)\n")
+
+    def archive(files):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as tar:
+            for name, text in files.items():
+                info = tarfile.TarInfo(f"top/{name}")
+                info.size = len(text)
+                tar.addfile(info, io.BytesIO(text.encode()))
+        return out.getvalue()
+
+    assert find.look(archive({"app/agent.py": agent, "app/t.py": tools})) == {"agents": 1, "gated": ["pay"], "free": ["send_email (requests.post)"]}
+    assert find.look(archive({"tests/agent.py": agent, "tests/t.py": tools}))["free"] == []
+
+    def gh(*args, **_):
+        if args[0] == "search":
+            return b"me/app\nme/toy\ngoogle/adk-python\n"
+        if "tarball" in args[1]:
+            return archive({"app/agent.py": agent, "app/t.py": tools})
+        if "commits" in args[1]:
+            return b"a" * 40
+        return json.dumps({"stargazers_count": 0 if "toy" in args[1] else 50, "fork": False, "archived": False, "size": 9,
+                           "pushed_at": "2026-12-01T00:00:00Z", "full_name": args[1][6:]}).encode()
+
+    monkeypatch.setattr(find, "gh", gh)
+    monkeypatch.setattr(find, "PAUSE", 0)
+    find.main([str(tmp_path / "list"), "--stars", "5"])
+    assert (tmp_path / "list").read_text() == f"me/app {'a' * 40}\n"
+    assert "send_email" in capsys.readouterr().out
+
+
 def test_paths_end_on_cycles_and_say_when_they_are_cut():
     g = Graph("a", {}, {"a": ["b", "c"], "b": ["a", "c"], "c": ["b"]})
     assert paths_from(g, depth=9, limit=99) == ([("a",), ("a", "b"), ("a", "c"), ("a", "b", "c"), ("a", "c", "b")], False)

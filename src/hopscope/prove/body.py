@@ -46,8 +46,12 @@ def acts(file: str | None, line: int | None) -> tuple[str, str]:
         return "unknown", ""
     if not tree.body or not isinstance(tree.body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
         return "unknown", ""
+    return read_function(tree.body[0])
+
+
+def read_function(func: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, str]:
     further = ""
-    for n in (x for s in tree.body[0].body for x in ast.walk(s)):
+    for n in (x for s in func.body for x in ast.walk(s)):
         if not isinstance(n, ast.Call):
             continue
         name = _dotted(n.func)
