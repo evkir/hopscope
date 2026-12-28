@@ -48,6 +48,36 @@ If your code reads the run context or the session state, pass it with `--context
 Exit codes: 0 no new finding at or above `--fail-on` (default medium), 1 findings, or undecided calls with `--strict`,
 2 usage, 4 the agents could not be loaded or no tool could be reached.
 
+## GitHub Action
+
+```yaml
+      - uses: actions/checkout@v5
+      - uses: evkir/hopscope@main
+        with:
+          path: agents
+          baseline: .hopscope.json
+```
+
+| Input | Default | |
+|---|---|---|
+| `path` | `.` | project folder, or one root agent `FILE.py:NAME` |
+| `fail-on` | `medium` | `low`, `medium`, `high` or `none` |
+| `baseline` | | accepted findings; write the file with the same `path`: `hopscope prove agents --write-baseline .hopscope.json` |
+| `strict` | `false` | also fail when an agent did not load or a call could not be decided |
+| `stand-ins` | `false` | see below; use it when the code wants variables or packages that CI does not have |
+| `uv-args` | | more arguments for `uv run`: `--all-extras`, `--group agents`, `--python 3.12` |
+| `python` | | an interpreter that already has your dependencies, for Poetry, conda or your own setup |
+| `sarif`, `upload-sarif` | `hopscope-prove.sarif`, `false` | `true` sends it to code scanning and needs `security-events: write` |
+
+Outputs: `exit-code`, `findings` (new ones, of any severity), `report` (path of the JSON report).
+
+Dependencies are read from the nearest `pyproject.toml` with a `[project]` table or `requirements.txt`, from `path` up to the
+root of the repository, into an environment of their own. An agent that does not load is a warning, not a failure, unless
+`strict` is set; if nothing could be proved the step fails with 4. Linux and macOS runners.
+
+The action imports the code of the pull request, like your tests do. Use it on `pull_request`, never on `pull_request_target`,
+and give the job no secrets.
+
 ## Without the project's dependencies
 
 `--stand-ins` replaces packages that are not installed, and environment variables the code insists on, with inert objects, and

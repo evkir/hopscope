@@ -11,6 +11,8 @@
   runs code or is hard to undo (money, messages, access, deletion) ran and nobody was asked; low if the system asks nowhere.
 - `hopscope prove --stand-ins`: loads a project whose dependencies are not installed; what was replaced is listed.
   Agents built inside functions or scripts are taken at the moment they are run. `--isolated` for throwaway containers.
+- GitHub Action for `prove` in the root: dependencies from `pyproject.toml` or `requirements.txt`, annotations, job summary, SARIF.
+- `hopscope prove FOLDER` takes `--sarif`, `--baseline` and `--write-baseline`; `--report FILE` writes the JSON next to the text.
 - `examples/support_desk`: a small OpenAI Agents SDK app whose `prove` output opens the README; a test compares the two.
 - `scripts/survey/run.sh LIST`: runs `prove` on public projects at pinned commits, each in a container without network.
   `scripts/survey/find.py LIST` picks projects whose agents have tools that really act and are not gated.
@@ -31,6 +33,9 @@
 - `hopscope scan URL...`: reads the AgentCard and asks the endpoint for a random task id without a credential.
   `HSS001` it answered, `HSS002` the card instructs its reader, `HSS003` it declares authentication and answered
   without it, `HSS004` none declared and none shown, `HSS005` an `http://` interface outside this machine.
+
+### Changed
+- The action for `hopscope audit` moved from the root to `evkir/hopscope/audit`.
 
 ## [0.3.0] - 2026-12-15
 
