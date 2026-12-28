@@ -13,7 +13,7 @@ from typing import Any
 
 
 def add_parser(sub: Any) -> None:
-    p = sub.add_parser("prove", help="show that an approval gate is lost when an agent hands work on (OpenAI Agents SDK, Google ADK)",
+    p = sub.add_parser("prove", help="show which actions your agents take with nobody asked (OpenAI Agents SDK, Google ADK)",
                        description="Imports your agents, so run it on your own project only. The model is scripted and tool bodies are "
                                    "replaced: no keys, no model calls, no tool effects.")
     p.add_argument("agent", metavar="FOLDER|FILE.py:NAME", help="a project folder (finds its root agents), or one root agent: FILE.py:NAME or package.module:NAME")
