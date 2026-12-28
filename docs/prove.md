@@ -1,4 +1,4 @@
-# hopscope prove: does an approval gate survive a handoff?
+# hopscope prove: which of your agents can act without asking?
 
 ```bash
 hopscope prove .
@@ -31,7 +31,7 @@ A gate is what was seen asking, not what is declared. The same action means the 
 
 `HSP004` goes by the tool's name and description: money, messages, access, deletion, deployment, commands. It proves that the
 action needs no approval, not that it should. The tool's own source is read too: the finding names the outside call it makes, and is low if
-the code reaches nothing outside (a placeholder) the code seems to ask in its own way (`confirm`, `input`), or the description says read-only. Functions it hands on to are not followed. Accept what is meant to be free with `--write-baseline`. Other tools that write
+the code reaches nothing outside (a placeholder), the code seems to ask in its own way (`confirm`, `input`), or the description says read-only. Functions it hands on to are not followed. Accept what is meant to be free with `--write-baseline`. Other tools that write
 are listed, not judged.
 
 `HSP003` is seen in Google ADK (2.0 and 2.17) when a tool with `require_confirmation` belongs to an agent wrapped in `AgentTool`,

@@ -2,32 +2,60 @@
 
 [![ci](https://github.com/evkir/hopscope/actions/workflows/ci.yml/badge.svg)](https://github.com/evkir/hopscope/actions/workflows/ci.yml)
 
-**What do your agents get done through other agents that they may not do themselves?**
+**Which of your agents can act without asking? Run it and see.**
 
-## Your approval gate may stop at the first handoff
-
-The manager agent must ask a human before `refund`. It hands the work to a worker that has the same tool. In the OpenAI
-Agents SDK and Google ADK approval belongs to each agent's own tool, so nobody is asked. `hopscope prove` shows whether
-that happens in your system, by running it:
-
-```console
-$ hopscope prove app.py:manager
-2 agents, 2 paths, 3 runs on openai-agents 0.30.0; scripted model, tool bodies replaced
-
-HIGH   HSP001  manager -> worker -> refund [write]
-       manager is stopped for approval before refund; here the same function ran and nobody was asked
-       app.py:10
-```
-
-The framework is real; the model is a script and tool bodies are replaced, so there are no keys, no model calls and no
-refunds. Exit code 1 fails CI. Run it inside your project's environment:
+For the OpenAI Agents SDK and Google ADK. In your project's folder:
 
 ```bash
-uv run --with git+https://github.com/evkir/hopscope hopscope prove app.py:manager
+uv run --with git+https://github.com/evkir/hopscope hopscope prove .
 ```
 
-`hopscope prove .` finds the root agents of a project by itself. See [docs/prove.md](docs/prove.md). For what happens in recorded traffic, see
-[`hopscope reach`](#what-did-an-agent-get-done-through-others).
+<!-- prove:start -->
+```text
+app.py:triage  (openai-agents 0.30.0: 3 agents, 4 runs, 1 tool seen asking, 3 runs without a question)
+  HIGH   HSP004  triage -> support -> run_command [exec]  app.py:24
+         it ran and nobody was asked, although billing asks before issue_refund; its code calls subprocess.run
+
+1 root agent, 1 proved, 1 finding; scripted model, tool bodies replaced
+```
+<!-- prove:end -->
+
+Refunds wait for a human. One handoff away, a shell does not. This is the output for the made-up
+[support desk](examples/support_desk/app.py) in this repository.
+
+This is a run, not a scan of the source: your own framework drives your own agents down every path it finds. A script
+plays the model and every tool body is replaced, so there are no API keys, no model calls, and no command or refund
+happens. Exit code 1 fails CI.
+
+![hopscope prove on the support desk example](docs/prove.gif)
+
+Try it on the example:
+
+```bash
+git clone https://github.com/evkir/hopscope && cd hopscope && uv run --with openai-agents hopscope prove examples/support_desk
+```
+
+| Rule | What was seen |
+|---|---|
+| `HSP004` | an action that runs code or is hard to undo (money, messages, access, deletion) ran and nobody was asked |
+| `HSP001` | a tool needs approval on one agent, and ran without it after that agent handed the work on |
+| `HSP002` | the same action needs approval on one path and runs without it on another |
+| `HSP003` | a tool asks for approval where nobody can answer, so it never runs |
+
+**What it does not tell you**
+
+- The path is open. Not that a model will take it, and not that the action should need approval: that is your call.
+- `HSP004` picks actions by the tool's name and description, then reads the tool's own source to grade them.
+- Only approval in the framework is seen. A question asked in your UI, or further down in the code a tool calls, is not.
+- MCP, hosted and built-in tools are not tested; those it meets are listed as such.
+- It imports your code. Run it on your own project, not on code you do not trust.
+
+Dependencies not installed? Add `--stand-ins`: missing packages get inert objects, and the report lists them. Without `uv`,
+`pip install git+https://github.com/evkir/hopscope` into the project's environment. SARIF, baselines and arguments:
+[docs/prove.md](docs/prove.md).
+
+Also here: [`hopscope reach`](#what-did-an-agent-get-done-through-others) for recorded traffic,
+[`hopscope audit`](#audit-your-own-a2a-system-ci) for A2A delegation in CI, and the measurement range they grew from.
 
 ## The range
 

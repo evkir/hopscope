@@ -11,6 +11,7 @@
   runs code or is hard to undo (money, messages, access, deletion) ran and nobody was asked; low if the system asks nowhere.
 - `hopscope prove --stand-ins`: loads a project whose dependencies are not installed; what was replaced is listed.
   Agents built inside functions or scripts are taken at the moment they are run. `--isolated` for throwaway containers.
+- `examples/support_desk`: a small OpenAI Agents SDK app whose `prove` output opens the README; a test compares the two.
 - `scripts/survey/run.sh LIST`: runs `prove` on public projects at pinned commits, each in a container without network.
   `scripts/survey/find.py LIST` picks projects whose agents have tools that really act and are not gated.
 - `hopscope record --agent NAME --out DIR [--serves URL] -- COMMAND`: runs an agent with its A2A and MCP traffic

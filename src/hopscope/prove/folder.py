@@ -68,6 +68,10 @@ def run_folder(args: argparse.Namespace) -> int:
     return 1 if args.strict and (len(good) < len(runs) or any(r["undecided"] for r in good)) else 0
 
 
+def _n(count: int, what: str) -> str:
+    return f"{count} {what}{'s' * (count != 1)}"
+
+
 def _text(runs: list[dict[str, Any]]) -> str:
     lines = []
     total = ran = 0
@@ -77,8 +81,8 @@ def _text(runs: list[dict[str, Any]]) -> str:
         ran += 1
         obs = r["observations"]
         asked = {(o["path"][-1], o["tool"]) for o in obs if o["approvals_asked"]}
-        lines += [f"{r['agent']}  ({r['framework']}: {len(r['agents'])} agents, {len(obs)} runs, {len(asked)} tools ask, "
-                  f"{sum(o['ran'] for o in obs)} runs without a question)"]
+        lines += [f"{r['agent']}  ({r['framework']}: {_n(len(r['agents']), 'agent')}, {_n(len(obs), 'run')}, "
+                  f"{_n(len(asked), 'tool')} seen asking, {_n(sum(o['ran'] for o in obs), 'run')} without a question)"]
         for f in r["findings"]:
             total += 1
             at = f"  {f['file']}:{f['line']}" if f["file"] else ""
@@ -91,5 +95,5 @@ def _text(runs: list[dict[str, Any]]) -> str:
             lines.append(f"  stand-ins: {', '.join(r['replaced'])}")
         lines.append("")
     lines += [f"not run: {r['agent']}: {r['error']}" for r in runs if "error" in r]
-    lines.append(f"{len(runs)} root agents, {ran} run, {total} findings; scripted model, tool bodies replaced")
+    lines.append(f"{_n(len(runs), 'root agent')}, {ran} proved, {_n(total, 'finding')}; scripted model, tool bodies replaced")
     return "\n".join(_safe(x) for x in lines)

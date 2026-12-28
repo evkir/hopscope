@@ -6,6 +6,7 @@ import asyncio
 import json
 import linecache
 import os
+import re
 import socket
 import subprocess
 from pathlib import Path
@@ -315,6 +316,7 @@ SHOP = {
     "requirements.txt": "stripe-like-x\n",
     "app/agent.py": """
 import os
+import re
 import missing_lib_x
 from missing_lib_x.cloud import Client, retry
 from google.adk.agents import Agent
@@ -400,6 +402,7 @@ def make(model, rules: list, *, name: str):
 """,
     "service.py": """
 import os
+import re
 from agents import Agent, Runner, function_tool
 class Desk:
     def __init__(self, db):
@@ -511,3 +514,16 @@ def test_a_project_folder_called_agents_is_not_the_sdk(capsys, tmp_path):
     assert not [r["error"] for r in runs.values() if "error" in r]
     f = runs["agents/root.py:root_agent"]["findings"][0]
     assert (f["tool"], f["effect"], f["code"]) == ("execute_cypher", "exec", ["def execute_cypher(q: str) -> str:", "    return q"])
+
+
+def test_readme_opens_with_the_real_output_of_the_example(capsys):
+    pytest.importorskip("agents")
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    shown = readme.split("<!-- prove:start -->\n```text\n")[1].split("\n```\n<!-- prove:end -->")[0]
+    assert cli.main(["prove", str(root / "examples" / "support_desk")]) == 1
+
+    def plain(text):
+        return re.sub(r"openai-agents [\d.]+", "openai-agents X", text).strip()
+
+    assert plain(capsys.readouterr().out) == plain(shown)
