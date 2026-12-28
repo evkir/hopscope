@@ -7,8 +7,10 @@ import json
 import pytest
 
 import hopscope.cli as cli
-from hopscope.reach.engine import analyse, effect_of
+from hopscope.reach.effect import effect_of
+from hopscope.reach.engine import analyse
 from hopscope.reach.events import SCHEMA, ReachError, read_events
+from hopscope.reach.sniff import _tool
 from hopscope.reach.stdio import server_id
 from hopscope.scan.findings import Severity
 
@@ -82,6 +84,18 @@ def test_overlapping_callers_are_marked_ambiguous():
     assert len(got) == 2 and all(f.ambiguous for f in got.values())
 
 
+def test_ambiguous_call_breaks_the_gate_only_if_new_under_every_request():
+    cred = {"via": "authorization", "fp": "x"}
+    both = [send("a", 2, 0, 10, auth=cred), send("c", 2, 0, 10, auth=cred), call("b", "send_mail", 5)]
+    a_may = [tools("a", "send_mail"), *both]
+    assert analyse(BASE + both).gate(Severity.MEDIUM)
+    res = analyse(BASE + a_may)
+    assert [f.caller for f in res.findings] == ["c"] and not res.gate(Severity.MEDIUM)
+    assert analyse(BASE + [*a_may, send("c", 2, 20, 30, auth=cred), call("b", "send_mail", 25)]).gate(Severity.MEDIUM)
+    known = frozenset({"HSR001|a>b|s|send_mail"})
+    assert not analyse(BASE + both).gate(Severity.MEDIUM, known)
+
+
 def test_cycles_terminate():
     assert hits([send("a", 2, 0, 10), send("b", 1, 1, 9), call("a", "send_mail", 5)])
 
@@ -115,10 +129,23 @@ def test_credential_rules():
 @pytest.mark.parametrize(("name", "hints", "effect"), [
     ("get_forecast", {}, "read"), ("deleteRecord", {}, "write"), ("getAndDelete", {}, "write"), ("frobnicate", {}, "unknown"),
     ("get_x", {"destructiveHint": True}, "write"), ("send_x", {"readOnlyHint": True}, "read"), ("reset", {}, "write"),
-    ("address_lookup", {}, "read"),
+    ("address_lookup", {}, "read"), ("mark_all_read", {"readOnlyHint": False}, "write"), ("get_commit", {}, "read"),
+    ("list_and_delete", {}, "write"), ("run_command", {}, "exec"), ("shell", {}, "exec"), ("run_report", {}, "write"),
+    ("execute_sql", {"readOnlyHint": True}, "read"), ("search_code", {}, "read"), ("get_shell_history", {}, "read"),
 ])
 def test_effect(name, hints, effect):
     assert effect_of(name, hints) == effect
+
+
+@pytest.mark.parametrize(("name", "description", "effect"), [
+    ("terminal_server", "Run a command in the terminal and return the output.", "exec"),
+    ("sandbox", "Executes arbitrary Python code.", "exec"), ("ledger", "Deletes the entry.", "write"),
+    ("oracle", "Gets the weather.", "unknown"), ("get_x", "Runs a shell command.", "exec"), ("oracle", None, "unknown"),
+])
+def test_description_raises_the_effect_and_is_not_stored(name, description, effect):
+    recorded = _tool({"name": name, "description": description})
+    assert effect_of(name, recorded) == effect
+    assert "description" not in recorded and recorded.get("effect") in (None, "exec", "write")
 
 
 def test_what_was_not_seen_is_said():

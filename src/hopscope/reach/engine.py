@@ -12,25 +12,16 @@ tool an upstream caller got executed that is not in its own reach. No declared s
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from hopscope.reach.effect import effect_of
 from hopscope.reach.proxy import origin
 from hopscope.reach.sniff import IDLE_STATES
 from hopscope.scan.findings import Severity
 
 Tool = tuple[str, str]  # (server, name)
-
-_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
-_READ = frozenset("get list search query read find fetch describe show lookup view count check status".split())
-_WRITE = frozenset(
-    "create add insert write update edit set put patch delete remove drop send post publish pay transfer refund charge "
-    "buy purchase order book cancel approve execute exec run eval deploy install grant revoke upload move rename commit "
-    "push merge submit invoke shell kill reset".split()
-)
-
 
 @dataclass(frozen=True, slots=True)
 class Rule:
@@ -78,6 +69,13 @@ class Result:
     sends: int
     calls: int
     blind: list[str] = field(default_factory=list)
+    #: Per tool call, the finding keys under each request it may belong to. One request: no doubt.
+    readings: list[tuple[frozenset[str], ...]] = field(default_factory=list)
+
+    def gate(self, floor: Severity, known: frozenset[str] = frozenset()) -> bool:
+        """True if some call breaks the gate whichever of the possible requests it belongs to."""
+        bad = {f.key for f in self.findings if f.severity >= floor and f.key not in known}
+        return any(r and all(keys & bad for keys in r) for r in self.readings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,18 +85,6 @@ class _Window:
     t0: float
     t1: float
     fp: str | None
-
-
-def effect_of(tool: str, hints: dict[str, Any]) -> str:
-    """``read``, ``write`` or ``unknown``: the server's own annotation first, then the verbs in the name."""
-    if hints.get("readOnlyHint") is True:
-        return "read"
-    if hints.get("destructiveHint") is True:
-        return "write"
-    words = [w.lower() for w in _WORDS.findall(tool)]
-    if any(w in _WRITE for w in words):
-        return "write"
-    return "read" if any(w in _READ for w in words) else "unknown"
 
 
 def _done(f: Finding) -> bool:
@@ -167,6 +153,8 @@ def analyse(events: Iterable[dict[str, Any]]) -> Result:
 
     found: dict[str, Finding] = {}
 
+    readings: list[tuple[frozenset[str], ...]] = []
+
     def add(f: Finding) -> None:
         if f.failed:
             f = replace(f, severity=Severity.LOW)
@@ -187,27 +175,34 @@ def analyse(events: Iterable[dict[str, Any]]) -> Result:
         ambiguous = len({tuple(w.caller for w in p) for p in paths}) > 1
         fp = c["auth"].get("fp") if isinstance(c.get("auth"), dict) else None
         done: set[tuple[str, ...]] = set()
+        reading: list[frozenset[str]] = []
         for p in paths:
             names = (*(w.caller for w in p), c["agent"])
+            keys: set[str] = set()
             for i, w in enumerate(p):
                 sub = names[i:]
-                if sub in done:
+                if tool in reach[w.caller]:
                     continue
-                done.add(sub)
-                if tool not in reach[w.caller]:
-                    sev = {"write": Severity.HIGH, "unknown": Severity.MEDIUM, "read": Severity.LOW}[effect]
+                keys.add("|".join(("HSR001", ">".join(sub), *tool)))
+                if sub not in done:
+                    done.add(sub)
+                    sev = {"exec": Severity.HIGH, "write": Severity.HIGH, "unknown": Severity.MEDIUM, "read": Severity.LOW}[effect]
                     own = len(reach[w.caller])
                     detail = f"{w.caller} was offered {own} tool{'s' * (own != 1)}, not this one" if own else f"no MCP tools of {w.caller} were seen"
                     add(Finding("HSR001", sev, w.caller, sub, *tool, effect, detail, ambiguous=ambiguous, failed=failed, unanswered=unanswered))
             last = p[-1]
             edge = (last.caller, c["agent"])
             if last.fp is None:
+                keys.add("|".join(("HSR002", ">".join(edge), *tool)))
                 sev = Severity.MEDIUM if effect == "read" else Severity.HIGH
                 own_cred = "; the tool call itself carried one" if fp else ""
                 add(Finding("HSR002", sev, last.caller, edge, *tool, effect,
                             f"the request from {last.caller} carried no credential header{own_cred}", ambiguous=ambiguous, failed=failed, unanswered=unanswered))
             elif fp == last.fp:
+                keys.add("|".join(("HSR003", ">".join(edge), *tool)))
                 add(Finding("HSR003", Severity.MEDIUM, last.caller, edge, *tool, effect,
                             f"{c['agent']} called {c['server']} with the credential {last.caller} sent it", ambiguous=ambiguous, failed=failed, unanswered=unanswered))
+            reading.append(frozenset(keys))
+        readings.append(tuple(reading))
     ordered = sorted(found.values(), key=lambda f: (-int(f.severity), f.rule, f.path, f.tool))
-    return Result(ordered, agents, len(windows), len(calls), blind)
+    return Result(ordered, agents, len(windows), len(calls), blind, readings)

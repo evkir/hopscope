@@ -32,12 +32,16 @@ hopscope reach events --baseline reach.json --sarif reach.sarif
 
 | Rule | Severity | Finding |
 |---|---|---|
-| `HSR001` | write high, unknown medium, read low | a caller got a tool executed through another agent that is not in its own reach |
+| `HSR001` | exec and write high, unknown medium, read low | a caller got a tool executed through another agent that is not in its own reach |
 | `HSR002` | high, read medium | a tool was executed for a request that carried no credential header |
 | `HSR003` | medium | an agent called the next service with the credential it had received |
 
 Delegating is what agents are for, so much of `HSR001` is intended. Review it once, write the baseline, and let CI fail
-on what is new. Read or write comes from the MCP tool annotations if present, otherwise from the verb in the name. A path
+on what is new.
+
+The effect of a tool is `read`, `write`, `exec` (runs commands or code) or `unknown`. It comes from the MCP annotations,
+then the words in the name. The tool's description is read while recording and only ever raises an effect, because the
+server writes it; the description itself is not stored. A path
 whose calls all failed is reported as low; one whose answer was never seen keeps its severity and says so.
 
 Exit codes: 0 nothing new at or above `--fail-on` (default medium), 1 new findings, 2 usage, 4 unreadable events or
@@ -46,7 +50,8 @@ nothing recorded.
 ## Limits
 
 - A tool call is linked to a request by time: it started while the receiving agent was working on that request. With
-  overlapping requests from several callers it is linked to each and marked `ambiguous`. Record on one machine, or keep
+  overlapping requests from several callers it is linked to each and marked `ambiguous`. Such a call fails the run only if it
+  would be new under every one of those requests. Record on one machine, or keep
   the clocks in step.
 - `https://` is tunnelled and only its host is noted. gRPC, and tools that are plain functions inside an agent, are not seen.
 - Go programs ignore proxies for localhost. Node needs a version that honours `NODE_USE_ENV_PROXY`.

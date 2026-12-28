@@ -66,5 +66,4 @@ def run_reach(args: argparse.Namespace) -> int:
         return 4
     if args.write_baseline or args.fail_on == "none":
         return 0
-    floor = Severity[args.fail_on.upper()]
-    return 1 if any(f.severity >= floor and f.key not in known for f in result.findings) else 0
+    return 1 if result.gate(Severity[args.fail_on.upper()], known) else 0
