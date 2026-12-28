@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from hopscope import __version__
+from hopscope.prove.body import source
 from hopscope.prove.model import RULES, Finding, Result
 
 REPORT = "hopscope.prove.report/v1"
 BASELINE = "hopscope.prove.baseline/v1"
+_CODE_LINES = 40
 
 
 def _safe(text: str) -> str:
@@ -47,18 +49,20 @@ def to_dict(result: Result, known: frozenset[str]) -> dict[str, Any]:
         "findings": [
             {"rule": f.rule, "name": RULES[f.rule].name, "severity": f.severity.label, "path": list(f.path), "tool": f.tool.name,
              "effect": f.tool.effect, "gate": {"agent": f.gate_agent, "tool": f.gate_tool}, "detail": f.detail,
-             "file": (_where(f) or (None, None))[0], "line": (_where(f) or (None, None))[1], "known": f.key in known, "key": f.key}
+             "file": (_where(f) or (None, None))[0], "line": (_where(f) or (None, None))[1], "known": f.key in known, "key": f.key,
+             "code": source(f.tool.file, f.tool.line, _CODE_LINES)}
             for f in result.findings
         ],
         "observations": [
             {"path": list(o.path), "tool": o.tool.name, "arguments": o.label, "approvals_asked": o.outcome.asked,
-             "ran": o.outcome.fired, "error": o.outcome.error}
+             "ran": o.outcome.fired, "request_reached_the_caller": bool(o.outcome.asked) and not o.outcome.unheard, "error": o.outcome.error}
             for o in result.seen
         ],
         "ungated": [{"path": list(p), "tool": t.name, "effect": t.effect} for p, t in result.ungated],
         "undecided": result.undecided,
         "not_tested": result.graph.untested,
         "truncated": result.truncated,
+        "replaced": result.replaced,
     }
 
 
@@ -82,6 +86,7 @@ def format_text(result: Result, known: frozenset[str]) -> str:
     for title, rows in (
         ("runs without approval anywhere:", [f"{' -> '.join(p)} -> {t.name} [{t.effect}]" for p, t in result.ungated]),
         ("not decided:", result.undecided),
+        ("stand-ins for what is not installed here:", [", ".join(result.replaced)] if result.replaced else []),
         ("not tested:", result.graph.untested + (["more paths than the limit; see --max-paths and --max-depth"] if result.truncated else [])),
     ):
         if rows:

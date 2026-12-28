@@ -52,8 +52,16 @@ def safe():
     return agent("manager", gated(), sub_agents=[agent("worker", gated())])
 
 
-def safe_tool():
+def unanswerable():
     return agent("manager", gated(), AgentTool(agent=agent("worker", gated())))
+
+
+def safe_single_turn():
+    return agent("manager", gated(), sub_agents=[agent("worker", gated(), mode="single_turn")])
+
+
+def unanswerable_deep():
+    return agent("manager", AgentTool(agent=agent("helper", sub_agents=[agent("worker", gated())])))
 
 
 def conditional():

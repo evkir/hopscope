@@ -112,7 +112,7 @@ class OpenAIAdapter:
                     g.tools[me][t.name] = _info(t)
                     kept.append(self._canary(t))
                 else:
-                    g.untested.append(f"{me}: {type(t).__name__} {getattr(t, 'name', '')}".rstrip())
+                    g.untested.append(f"{me}: {type(t).__name__} {t if type(t).__name__ == 'Stub' else getattr(t, 'name', '')}".rstrip())
             hops: list[Any] = []
             for h in agent.handoffs:
                 if isinstance(h, Handoff):
@@ -164,6 +164,9 @@ class OpenAIAdapter:
         try:
             result = await Runner.run(self.root, "x", context=copy.deepcopy(self.context), max_turns=2 * len(path) + 4, run_config=RunConfig(tracing_disabled=True))
             asked = len(result.interruptions)
+            if not self.fired and not asked:
+                said = [str(i.output)[:300] for i in result.new_items if i.type == "tool_call_output_item"]
+                error = f"the tool did not run; the call was answered with {said[-1]}" if said else None
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
         return Outcome(self.fired, asked, self.trouble or error)

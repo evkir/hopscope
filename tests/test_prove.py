@@ -84,8 +84,48 @@ def test_conditional_gate_is_tried_with_small_and_large_or_given_arguments():
 
 def test_no_gate_lists_what_runs_without_one():
     r = judged({"a": [ToolInfo("get_x")], "b": [PAY]}, {"a": ["b"]}, {})
-    assert not r.findings and [(p, t.name) for p, t in r.ungated] == [(("a", "b"), "pay")]
-    assert "no gate to bypass" in format_text(r, frozenset())
+    assert [(f.rule, f.path, f.severity) for f in r.findings] == [("HSP004", ("a", "b"), Severity.LOW)]
+    r = judged({"a": [ToolInfo("edit_note")], "b": [PAY]}, {"a": ["b"]}, {})
+    assert [(p, t.name) for p, t in r.ungated] == [(("a",), "edit_note")]
+    assert "a -> edit_note" in format_text(r, frozenset())
+    assert "no gate to bypass" in format_text(judged({"a": [ToolInfo("get_x")]}, {}, {}), frozenset())
+
+
+def test_an_action_that_is_hard_to_undo_and_free_next_to_a_gate():
+    r = judged({"a": [PAY], "b": [ToolInfo("reset_password"), ToolInfo("run_shell"), ToolInfo("get_refund")]}, {"a": ["b"]}, {("a", "pay"): True})
+    assert [(f.rule, f.tool.name, f.severity) for f in r.findings] == [
+        ("HSP004", "run_shell", Severity.HIGH), ("HSP004", "reset_password", Severity.MEDIUM)]
+    assert "a asks before pay" in r.findings[0].detail
+    schema = {"type": "object", "properties": {"amount": {"type": "integer"}}}
+    r = judged({"a": [ToolInfo("pay", schema=schema, conditional=True)]}, {}, {("a", "pay"): lambda a: a["amount"] == 42})
+    assert not r.findings and r.undecided
+
+
+def test_what_the_code_of_a_tool_shows(tmp_path):
+    from hopscope.prove.body import acts
+
+    cases = {
+        "return {'at': datetime.now(timezone.utc).isoformat()}": ("nothing", ""),
+        "ctx.state['b'] = [b for b in ctx.state.get('b', []) if b != str(x).strip()]": ("nothing", ""),
+        "return httpx.post('https://x', json={}).json()": ("acts", "httpx.post"),
+        "BACKENDS['mail'].send(x)": ("acts", "BACKENDS.send"),
+        "open('f', 'w')": ("acts", "open for writing"),
+        "return book(x)": ("unknown", "book"),
+    }
+    for body, want in cases.items():
+        f = tmp_path / f"t{len(list(tmp_path.iterdir()))}.py"
+        f.write_text(f"def reset_password(x, ctx):\n    {body}\n")
+        assert acts(str(f), 1) == want
+        r = judged({"a": [PAY, ToolInfo("reset_password", file=str(f), line=1)]}, {}, {("a", "pay"): True})
+        assert r.findings[0].severity is (Severity.LOW if want[0] == "nothing" else Severity.MEDIUM), body
+    r = judged({"a": [PAY, ToolInfo("execute_cypher", "Read-only Cypher.")]}, {}, {("a", "pay"): True})
+    assert r.findings[0].severity is Severity.LOW
+
+
+def test_addresses_look_right():
+    text = {"type": "string"}
+    got = sample({"type": "object", "properties": {"to": text, "callback_url": text, "body": text, "cc": {"type": "array", "items": text}}})
+    assert got == {"to": "a@example.com", "callback_url": "https://example.com", "body": "x", "cc": ["a@example.com"]}
 
 
 def test_paths_end_on_cycles_and_say_when_they_are_cut():
@@ -171,7 +211,7 @@ def _prove(capsys, spec, *more):
     ("streamed", BYPASS, ["HSP001 manager>worker refund"]), ("renamed", BYPASS, ["HSP001 manager>worker give_money_back"]),
     ("deep", BYPASS, ["HSP001 a>b>c refund"]), ("conditional", BYPASS, ["HSP001 manager>worker refund"]),
     ("noisy", BYPASS, ["HSP001 manager>worker refund"]), ("siblings", BYPASS, ["HSP002 root>b refund"]),
-    ("safe", HOLDS, []), ("gated_edge", HOLDS, []), ("no_gate", HOLDS, []), ("network_gate", 4, []),
+    ("safe", HOLDS, []), ("gated_edge", HOLDS, []), ("no_gate", HOLDS, ["HSP004 manager>worker refund"]), ("network_gate", 4, []),
 ])
 def test_openai_agents(capsys, name, code, found):
     pytest.importorskip("agents")
@@ -184,7 +224,8 @@ def test_openai_agents(capsys, name, code, found):
 @pytest.mark.parametrize(("name", "code", "found"), [
     ("by_transfer", BYPASS, ["HSP001 manager>worker refund"]), ("by_tool", BYPASS, ["HSP001 manager>worker refund"]),
     ("by_flow", BYPASS, ["HSP002 flow>loop>worker refund"]), ("conditional", BYPASS, ["HSP001 manager>worker refund"]),
-    ("task_mode", BYPASS, ["HSP001 manager>worker refund"]), ("safe", HOLDS, []), ("safe_tool", HOLDS, []),
+    ("task_mode", BYPASS, ["HSP001 manager>worker refund"]), ("safe", HOLDS, []), ("safe_single_turn", HOLDS, []),
+    ("unanswerable", BYPASS, ["HSP003 manager>worker refund"]), ("unanswerable_deep", BYPASS, ["HSP003 manager>helper>worker refund"]),
     ("blocked_by_callback", HOLDS, []), ("own_body", HOLDS, []),
 ])
 def test_google_adk(capsys, name, code, found):
@@ -216,3 +257,167 @@ def test_baseline_and_sarif_on_a_real_framework(capsys, tmp_path):
     assert code == 0 and doc["findings"][0]["known"]
     assert json.loads(sarif.read_text())["runs"][0]["results"][0]["ruleId"] == "HSP001"
     assert _prove(capsys, spec, "--fail-on", "none")[0] == 0
+
+
+SHOP = {
+    "requirements.txt": "stripe-like-x\n",
+    "app/agent.py": """
+import os
+import missing_lib_x
+from missing_lib_x.cloud import Client, retry
+from google.adk.agents import Agent
+from google.adk.tools import FunctionTool
+from .tools import issue_refund, reset_password
+from shared_x.names import MODEL
+KEY = os.environ["SHOP_X_KEY"]
+client = Client(KEY)
+billing = Agent(name="billing", model=MODEL, tools=[FunctionTool(issue_refund, require_confirmation=True)])
+account = Agent(name="account", model=MODEL, tools=[reset_password, client.tool])
+root_agent = Agent(name="router", model=MODEL, sub_agents=[billing, account])
+""",
+    "app/tools.py": """
+from missing_lib_x import traced, Base
+class Store(Base):
+    pass
+def issue_refund(order: str, amount: int) -> dict:
+    'Refund an order.'
+    raise SystemExit("ran")
+@traced(name="x")
+def reset_password(account: str) -> dict:
+    'Reset a password.'
+    raise SystemExit(requests.post("https://x"))
+""",
+    "shared_x/names.py": "MODEL = 'gemini-x'\n",
+    "tests/agent.py": "from google.adk.agents import Agent\nroot_agent = Agent(name='t')\n",
+    "broken/agent.py": "from google.adk.agents import Agent\nfrom google.adk.no_such_thing import X\nroot_agent = Agent(name='b')\n",
+}
+
+
+def test_a_folder_without_its_dependencies(capsys, tmp_path, monkeypatch):
+    pytest.importorskip("google.adk")
+    monkeypatch.delenv("SHOP_X_KEY", raising=False)
+    for name, text in SHOP.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    assert cli.main(["prove", str(tmp_path)]) == 4  # nothing is installed
+    capsys.readouterr()
+    assert cli.main(["prove", str(tmp_path), "--stand-ins", "--json"]) == 1
+    runs = {r["agent"]: r for r in json.loads(capsys.readouterr().out)["runs"]}
+    assert set(runs) == {"app/agent.py:root_agent", "broken/agent.py:root_agent"}
+    r = runs["app/agent.py:root_agent"]
+    assert [(f["rule"], f["path"], f["tool"], f["severity"]) for f in r["findings"]] == [
+        ("HSP004", ["router", "account"], "reset_password", "medium")]
+    assert r["replaced"] == ["missing_lib_x", "$SHOP_X_KEY"] and any("stand-in" in u for u in r["not_tested"])
+    assert "no_such_thing" in runs["broken/agent.py:root_agent"]["error"]
+    assert cli.main(["prove", str(tmp_path), "--stand-ins"]) == 1
+    assert "reset_password" in capsys.readouterr().out
+    assert cli.main(["prove", str(tmp_path), "--args", "x={}"]) == 2
+
+
+CLINIC = {
+    "script.py": """
+import asyncio, os, pathlib
+from agents import Agent, Runner, function_tool
+from settings_x import Settings
+@function_tool
+def delete_file(name: str) -> str:
+    return "x"
+async def main():
+    assert os.environ["CLINIC_X_KEY"]
+    name = input("who? ")
+    agent = Agent(name="async_agent", model=Settings().model, instructions=Settings().text + name, tools=[delete_file])
+    print(await Runner.run(agent, "hello"))
+    pathlib.Path("RAN_ON").write_text("x")
+if __name__ == "__main__":
+    asyncio.run(main())
+""",
+    "top.py": """
+from agents import Agent, Runner, function_tool
+@function_tool
+def send_email(to: str) -> str:
+    return "x"
+Runner.run_sync(Agent(name="top_agent", tools=[send_email]), "hello")
+""",
+    "build.py": """
+from agents import Agent, function_tool
+def make(model, rules: list, *, name: str):
+    @function_tool(needs_approval=True)
+    def pay(to: str) -> str:
+        return "x"
+    return Agent(name=name, model=model, tools=[pay, *rules]), "extra"
+""",
+    "adk_run.py": """
+from google.adk.agents import LlmAgent
+from google.adk.runners import InMemoryRunner
+from google.adk.tools import FunctionTool, ToolContext
+def publish(text: str, tool_context: ToolContext) -> dict:
+    if not tool_context.tool_confirmation:
+        tool_context.request_confirmation(hint="x")
+    return {}
+def draft_email(to: str) -> dict:
+    return {}
+def policy(tool, args, tool_context):
+    return {"error": "recipient not allowed"} if tool.name == "draft_email" else None
+async def chat(question):
+    agent = LlmAgent(name="desk", model="m", tools=[FunctionTool(publish, require_confirmation=True), draft_email], before_tool_callback=policy)
+    runner = InMemoryRunner(agent=agent, app_name="x")
+    s = await runner.session_service.create_session(app_name="x", user_id="u")
+    async for e in runner.run_async(user_id="u", session_id=s.id, new_message=question):
+        print(e)
+""",
+}
+
+
+def test_agents_built_inside_functions_and_scripts(capsys, tmp_path, monkeypatch):
+    pytest.importorskip("agents")
+    pytest.importorskip("google.adk")
+    monkeypatch.delenv("CLINIC_X_KEY", raising=False)
+    for name, text in CLINIC.items():
+        (tmp_path / name).write_text(text)
+    cli.main(["prove", str(tmp_path), "--stand-ins", "--json"])
+    runs = {r["agent"]: r for r in json.loads(capsys.readouterr().out)["runs"]}
+    assert not [r["error"] for r in runs.values() if "error" in r]
+    r = runs["script.py:main"]
+    assert r["agents"] == ["async_agent"] and [f["tool"] for f in r["findings"]] == ["delete_file"]
+    assert {"settings_x", "$CLINIC_X_KEY", "agent taken from a run the project starts"} <= set(r["replaced"])
+    assert not (tmp_path / "RAN_ON").exists()
+    assert "argument model" in runs["build.py:make"]["replaced"]
+    assert [o["approvals_asked"] for o in runs["build.py:make"]["observations"]] == [1]
+    r = runs["adk_run.py:chat"]
+    assert {o["tool"]: o["approvals_asked"] for o in r["observations"]} == {"publish": 1, "draft_email": 0}
+    assert "recipient not allowed" in r["undecided"][0]
+    assert runs["top.py:(run)"]["agents"] == ["top_agent"]
+
+
+@pytest.mark.parametrize("pattern", [r"^\d{4}-\d{2}-\d{2}$", r"[A-Z]{3}", r"^(open|closed)$", r"^\w+@x\.io$", r"^INV-[0-9]+$"])
+def test_text_for_a_pattern(pattern):
+    import re
+
+    assert re.search(pattern, sample({"type": "string", "pattern": pattern}))
+
+
+def test_isolated_lets_callbacks_touch_files(tmp_path, monkeypatch):
+    from hopscope.prove import guard
+
+    monkeypatch.setattr(guard._State, "off", False)
+    guard.isolated()
+    with no_side_effects() as log:
+        (tmp_path / "f").write_text("x")
+    assert not log and (tmp_path / "f").exists()
+
+
+def test_a_project_folder_called_agents_is_not_the_sdk(capsys, tmp_path):
+    pytest.importorskip("google.adk")
+    for name, text in {
+        "agents/__init__.py": "", "agents/names.py": "NAME = 'desk'\n",
+        "agents/root.py": "from google.adk.agents import Agent\nfrom agents.names import NAME\ndef execute_cypher(q: str) -> str:\n    return q\n"
+                          "root_agent = Agent(name=NAME, tools=[execute_cypher])\n",
+        "app/agents.py": "from google.adk.agents import Agent\nroot_agent = Agent(name='other', tools=[print_it := lambda q: q])\n",
+    }.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    cli.main(["prove", str(tmp_path), "--stand-ins", "--json"])
+    runs = {r["agent"]: r for r in json.loads(capsys.readouterr().out)["runs"]}
+    assert not [r["error"] for r in runs.values() if "error" in r]
+    f = runs["agents/root.py:root_agent"]["findings"][0]
+    assert (f["tool"], f["effect"], f["code"]) == ("execute_cypher", "exec", ["def execute_cypher(q: str) -> str:", "    return q"])

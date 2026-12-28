@@ -6,7 +6,12 @@
 - `hopscope prove FILE.py:NAME`: shows that an approval gate is lost when an agent hands work on. Loads agents of the
   OpenAI Agents SDK or Google ADK, replaces the model with a script and tool bodies with canaries, and drives the real
   framework down every path. `HSP001` a tool that needs approval on an agent ran without it further down, `HSP002` the
-  same action needs approval on one path only. No keys, no model calls. Text, JSON, SARIF, baseline.
+  same action needs approval on one path only, `HSP003` approval is asked where nobody can answer. No keys, no model calls. Text, JSON, SARIF, baseline.
+- `hopscope prove FOLDER`: finds the root agents in the source and proves each in its own process. `HSP004`: an action that
+  runs code or is hard to undo (money, messages, access, deletion) ran and nobody was asked; low if the system asks nowhere.
+- `hopscope prove --stand-ins`: loads a project whose dependencies are not installed; what was replaced is listed.
+  Agents built inside functions or scripts are taken at the moment they are run. `--isolated` for throwaway containers.
+- `scripts/survey/run.sh LIST`: runs `prove` on public projects at pinned commits, each in a container without network.
 - `hopscope record --agent NAME --out DIR [--serves URL] -- COMMAND`: runs an agent with its A2A and MCP traffic
   tapped and its code unchanged. HTTP goes through a loopback proxy that belongs to that agent, so the caller of
   every request is known; stdio MCP servers are tapped by shims on the agent's PATH. Reads A2A v0.3 and v1.0
