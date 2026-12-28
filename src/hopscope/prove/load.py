@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import itertools
 import signal
 import sys
 import threading
@@ -19,6 +20,7 @@ class LoadError(ValueError):
 
 
 _CALL_TIMEOUT = 60
+_MAX_ITEMS = 50
 
 
 def load_with_stand_ins(spec: str, base: Path) -> tuple[Any, list[str]]:
@@ -97,6 +99,14 @@ def _agent_from(func: Any, given: list[str]) -> Any:
     async def wait(this: Any) -> Any:
         return await this
 
+    async def first_items(this: Any) -> list[Any]:
+        items = []
+        async for one in this:  # a streaming endpoint starts its run when it is read
+            items.append(one)
+            if len(items) >= _MAX_ITEMS:
+                break
+        return items
+
     def late(*_: Any) -> None:
         raise TimeoutError(f"no agent after {_CALL_TIMEOUT} s")
 
@@ -108,7 +118,11 @@ def _agent_from(func: Any, given: list[str]) -> Any:
             signal.alarm(_CALL_TIMEOUT)
         with no_side_effects() as refused:
             got = func(*args, **kwargs)
-            if inspect.isawaitable(got):
+            if inspect.isgenerator(got):
+                got = list(itertools.islice(got, _MAX_ITEMS))
+            elif inspect.isasyncgen(got):
+                got = asyncio.run(first_items(got))
+            elif inspect.isawaitable(got):
                 got = asyncio.run(wait(got))
     except (Exception, SystemExit) as exc:
         why = f"; refused: {', '.join(dict.fromkeys(refused))}" if refused else ""

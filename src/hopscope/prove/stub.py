@@ -81,6 +81,33 @@ class Stub:
 
     __rtruediv__ = __truediv__
 
+    def _same(self, *_: Any) -> Any:
+        return self
+
+    __sub__ = __rsub__ = __mul__ = __rmul__ = __mod__ = __neg__ = __floordiv__ = _same
+
+    def __setitem__(self, _key: Any, _value: Any) -> None:
+        pass
+
+    def __contains__(self, _item: Any) -> bool:
+        return False
+
+    def __await__(self) -> Iterator[Any]:
+        return self
+        yield  # an awaitable that is ready at once
+
+    def __aiter__(self) -> Any:
+        return self
+
+    async def __anext__(self) -> Any:
+        raise StopAsyncIteration
+
+    async def __aenter__(self) -> Any:
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        pass
+
     def __fspath__(self) -> str:
         return "stand-in"
 

@@ -416,6 +416,21 @@ async def ask_expert(q: str) -> str:
     expert = Agent(name="expert", tools=[])
     return await Runner.run(expert, q)
 """,
+    "stream.py": """
+from agents import Agent, Runner, function_tool
+from missing_x import cache, clock
+@function_tool
+def delete_file(name: str) -> str:
+    return "x"
+async def stream(messages):
+    cache["k"] = clock.now() - clock.start
+    await cache.save()
+    async with cache.lock():
+        yield "started"
+    result = Runner.run_streamed(Agent(name="streamer", tools=[delete_file]), messages)
+    async for e in result.stream_events():
+        yield e
+""",
     "adk_run.py": """
 from google.adk.agents import LlmAgent
 from google.adk.runners import InMemoryRunner
@@ -459,6 +474,7 @@ def test_agents_built_inside_functions_and_scripts(capsys, tmp_path, monkeypatch
     assert "recipient not allowed" in r["undecided"][0]
     r = runs["service.py:Desk.build"]
     assert [f["tool"] for f in r["findings"]] == ["delete_file"] and {"$CLINIC_X_TOKEN", "Desk made without its constructor"} <= set(r["replaced"])
+    assert runs["stream.py:stream"]["agents"] == ["streamer"]
     assert runs["service.py:ask_expert"]["agents"] == ["expert"]
     assert runs["top.py:(run)"]["agents"] == ["top_agent"]
 
