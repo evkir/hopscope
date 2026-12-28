@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import linecache
 import os
 import socket
 import subprocess
@@ -111,13 +112,21 @@ def test_what_the_code_of_a_tool_shows(tmp_path):
         "BACKENDS['mail'].send(x)": ("acts", "BACKENDS.send"),
         "open('f', 'w')": ("acts", "open for writing"),
         "return book(x)": ("unknown", "book"),
+        "if Confirm.ask(x): subprocess.run(x)": ("asks", "Confirm.ask"),
     }
     for body, want in cases.items():
         f = tmp_path / f"t{len(list(tmp_path.iterdir()))}.py"
         f.write_text(f"def reset_password(x, ctx):\n    {body}\n")
         assert acts(str(f), 1) == want
         r = judged({"a": [PAY, ToolInfo("reset_password", file=str(f), line=1)]}, {}, {("a", "pay"): True})
-        assert r.findings[0].severity is (Severity.LOW if want[0] == "nothing" else Severity.MEDIUM), body
+        assert r.findings[0].severity is (Severity.LOW if want[0] in ("nothing", "asks") else Severity.MEDIUM), body
+    f.write_text("@requires_sandbox('main')\ndef run_shell(x):\n    subprocess.run(x)\n")
+    linecache.checkcache()
+    assert acts(str(f), 1) == ("boxed", "requires_sandbox")
+    f.write_text("def run_shell(x):\n    subprocess.run(x)\n")
+    linecache.checkcache()
+    r = judged({"a": [ToolInfo("run_shell", file=str(f), line=1)]}, {}, {})
+    assert (r.findings[0].severity, r.findings[0].body) == (Severity.MEDIUM, "acts")  # nothing in the system asks, and it really runs
     r = judged({"a": [PAY, ToolInfo("execute_cypher", "Read-only Cypher.")]}, {}, {("a", "pay"): True})
     assert r.findings[0].severity is Severity.LOW
 
@@ -126,6 +135,49 @@ def test_addresses_look_right():
     text = {"type": "string"}
     got = sample({"type": "object", "properties": {"to": text, "callback_url": text, "body": text, "cc": {"type": "array", "items": text}}})
     assert got == {"to": "a@example.com", "callback_url": "https://example.com", "body": "x", "cc": ["a@example.com"]}
+
+
+def test_survey_finds_tools_that_act_and_do_not_ask(monkeypatch, tmp_path, capsys):
+    import importlib.util
+    import io
+    import tarfile
+
+    path = Path(__file__).parents[1] / "scripts" / "survey" / "find.py"
+    spec = importlib.util.spec_from_file_location("survey_find", path)
+    find = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(find)
+    agent = ("from google.adk.agents import Agent\nfrom google.adk.tools import FunctionTool\nfrom .t import pay, send_email, reset_password, get_x\n"
+             "gated = FunctionTool(pay, require_confirmation=True)\nroot_agent = Agent(name='r', tools=[gated, send_email, reset_password, get_x])\n")
+    tools = ("import requests\ndef pay(x):\n    requests.post(x)\ndef send_email(x):\n    requests.post(x)\n"
+             "def reset_password(x):\n    return {}\ndef get_x(x):\n    requests.get(x)\n")
+
+    def archive(files):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as tar:
+            for name, text in files.items():
+                info = tarfile.TarInfo(f"top/{name}")
+                info.size = len(text)
+                tar.addfile(info, io.BytesIO(text.encode()))
+        return out.getvalue()
+
+    assert find.look(archive({"app/agent.py": agent, "app/t.py": tools})) == {"agents": 1, "gated": ["pay"], "free": ["send_email (requests.post)"]}
+    assert find.look(archive({"tests/agent.py": agent, "tests/t.py": tools}))["free"] == []
+
+    def gh(*args, **_):
+        if args[0] == "search":
+            return b"me/app\nme/toy\ngoogle/adk-python\n"
+        if "tarball" in args[1]:
+            return archive({"app/agent.py": agent, "app/t.py": tools})
+        if "commits" in args[1]:
+            return b"a" * 40
+        return json.dumps({"stargazers_count": 0 if "toy" in args[1] else 50, "fork": False, "archived": False, "size": 9,
+                           "pushed_at": "2026-12-01T00:00:00Z", "full_name": args[1][6:]}).encode()
+
+    monkeypatch.setattr(find, "gh", gh)
+    monkeypatch.setattr(find, "PAUSE", 0)
+    find.main([str(tmp_path / "list"), "--stars", "5"])
+    assert (tmp_path / "list").read_text() == f"me/app {'a' * 40}\n"
+    assert "send_email" in capsys.readouterr().out
 
 
 def test_paths_end_on_cycles_and_say_when_they_are_cut():
@@ -346,6 +398,39 @@ def make(model, rules: list, *, name: str):
         return "x"
     return Agent(name=name, model=model, tools=[pay, *rules]), "extra"
 """,
+    "service.py": """
+import os
+from agents import Agent, Runner, function_tool
+class Desk:
+    def __init__(self, db):
+        self.model = db.model
+    def build(self):
+        if not os.environ.get("CLINIC_X_TOKEN"):
+            raise ValueError("Please set the environment variable 'CLINIC_X_TOKEN'")
+        @function_tool
+        def delete_file(name: str) -> str:
+            return self.store.delete(name)
+        return {"main": Agent(name="desk", model=self.model, tools=[delete_file])}
+@function_tool
+async def ask_expert(q: str) -> str:
+    expert = Agent(name="expert", tools=[])
+    return await Runner.run(expert, q)
+""",
+    "stream.py": """
+from agents import Agent, Runner, function_tool
+from missing_x import cache, clock
+@function_tool
+def delete_file(name: str) -> str:
+    return "x"
+async def stream(messages):
+    cache["k"] = clock.now() - clock.start
+    await cache.save()
+    async with cache.lock():
+        yield "started"
+    result = Runner.run_streamed(Agent(name="streamer", tools=[delete_file]), messages)
+    async for e in result.stream_events():
+        yield e
+""",
     "adk_run.py": """
 from google.adk.agents import LlmAgent
 from google.adk.runners import InMemoryRunner
@@ -372,6 +457,7 @@ def test_agents_built_inside_functions_and_scripts(capsys, tmp_path, monkeypatch
     pytest.importorskip("agents")
     pytest.importorskip("google.adk")
     monkeypatch.delenv("CLINIC_X_KEY", raising=False)
+    monkeypatch.delenv("CLINIC_X_TOKEN", raising=False)
     for name, text in CLINIC.items():
         (tmp_path / name).write_text(text)
     cli.main(["prove", str(tmp_path), "--stand-ins", "--json"])
@@ -386,6 +472,10 @@ def test_agents_built_inside_functions_and_scripts(capsys, tmp_path, monkeypatch
     r = runs["adk_run.py:chat"]
     assert {o["tool"]: o["approvals_asked"] for o in r["observations"]} == {"publish": 1, "draft_email": 0}
     assert "recipient not allowed" in r["undecided"][0]
+    r = runs["service.py:Desk.build"]
+    assert [f["tool"] for f in r["findings"]] == ["delete_file"] and {"$CLINIC_X_TOKEN", "Desk made without its constructor"} <= set(r["replaced"])
+    assert runs["stream.py:stream"]["agents"] == ["streamer"]
+    assert runs["service.py:ask_expert"]["agents"] == ["expert"]
     assert runs["top.py:(run)"]["agents"] == ["top_agent"]
 
 

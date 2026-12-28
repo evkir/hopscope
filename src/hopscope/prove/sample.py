@@ -52,7 +52,7 @@ def matching(pattern: str) -> str | None:
 def _by_name(name: str, value: Any) -> Any:
     """Projects check addresses before they ask: give them one that looks right."""
     name = name.lower()
-    fit = ("a@example.com" if name in ("to", "cc", "recipient", "recipients") or "email" in name
+    fit = ("a@example.com" if name in ("to", "cc", "recipient", "recipients", "attendees", "participants", "invitees", "guests") or "email" in name
            else "https://example.com" if name in ("url", "uri", "link") or name.endswith("_url") else None)
     if fit and value == "x":
         return fit

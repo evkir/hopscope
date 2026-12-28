@@ -96,6 +96,8 @@ class Finding:
     gate_agent: str
     gate_tool: str
     detail: str
+    #: What the source of the tool shows: boxed, asks, acts, unknown, nothing.
+    body: str = ""
 
     @property
     def key(self) -> str:
@@ -198,14 +200,16 @@ def judge(result: Result) -> None:
         like = gates.get(o.path[-1]) or next(iter(gates.values()), None)
         severity = Severity.LOW if like is None else Severity.HIGH if o.tool.effect == "exec" else Severity.MEDIUM
         does, call = acts(o.tool.file, o.tool.line)
-        note = {"acts": f"; its code calls {call}", "unknown": f"; it hands on to {call}, not followed" if call else "",
+        if like is None and does == "acts" and o.tool.effect == "exec":
+            severity = Severity.MEDIUM
+        note = {"boxed": f"; @{call} suggests it runs in a sandbox", "asks": f"; its code calls {call}, which may be a question of its own", "acts": f"; its code calls {call}", "unknown": f"; it hands on to {call}, not followed" if call else "",
                 "nothing": "; its own code reaches nothing outside, so it may be a placeholder"}[does]
-        if does == "nothing":
+        if does in ("nothing", "asks", "boxed"):
             severity = Severity.LOW
         elif _READ_ONLY.search(o.tool.description):
             severity, note = Severity.LOW, note + "; its description says read-only, not checked"
         why = f"although {like[0]} asks before {like[1]}" if like else "and no other tool of this system asks either"
-        result.findings.append(Finding("HSP004", severity, o.path, o.tool, *(like or ("", "")), f"it ran and nobody was asked, {why}{note}"))
+        result.findings.append(Finding("HSP004", severity, o.path, o.tool, *(like or ("", "")), f"it ran and nobody was asked, {why}{note}", does))
     result.findings.sort(key=order)
 
 

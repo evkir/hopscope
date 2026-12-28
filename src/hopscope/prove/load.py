@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import itertools
 import signal
 import sys
 import threading
@@ -19,6 +20,7 @@ class LoadError(ValueError):
 
 
 _CALL_TIMEOUT = 60
+_MAX_ITEMS = 50
 
 
 def load_with_stand_ins(spec: str, base: Path) -> tuple[Any, list[str]]:
@@ -36,7 +38,8 @@ def load_with_stand_ins(spec: str, base: Path) -> tuple[Any, list[str]]:
             given: list[str] = []
             try:
                 obj = _find(spec)
-                if inspect.isfunction(obj):
+                obj = _bound(spec, getattr(obj, "__wrapped__", obj) if not callable(obj) else obj, given)
+                if inspect.isfunction(obj) or inspect.ismethod(obj):
                     obj = _agent_from(obj, given)
             except Captured as got:
                 obj = got.agent
@@ -52,6 +55,24 @@ def load_with_stand_ins(spec: str, base: Path) -> tuple[Any, list[str]]:
                 forget(base)
                 continue
             return obj, sorted({n.split(".")[0] for n in finder.replaced}) + filled + given
+
+
+def _bound(spec: str, obj: Any, given: list[str]) -> Any:
+    """``Class.method``: bind it to an instance made without its constructor."""
+    from hopscope.prove.stub import blank
+
+    where, _, attr = spec.rpartition(":")
+    if "." not in attr or not inspect.isfunction(obj):
+        return obj
+    owner = _find(f"{where}:{attr.rpartition('.')[0]}")
+    if not inspect.isclass(owner) or isinstance(inspect.getattr_static(owner, obj.__name__, None), staticmethod):
+        return obj
+    try:
+        this = blank(owner)
+    except TypeError as exc:
+        raise LoadError(f"{owner.__name__} cannot be made without its constructor: {exc}") from exc
+    given.append(f"{owner.__name__} made without its constructor")
+    return obj.__get__(this)
 
 
 def _is_agent(obj: Any) -> bool:
@@ -78,6 +99,14 @@ def _agent_from(func: Any, given: list[str]) -> Any:
     async def wait(this: Any) -> Any:
         return await this
 
+    async def first_items(this: Any) -> list[Any]:
+        items = []
+        async for one in this:  # a streaming endpoint starts its run when it is read
+            items.append(one)
+            if len(items) >= _MAX_ITEMS:
+                break
+        return items
+
     def late(*_: Any) -> None:
         raise TimeoutError(f"no agent after {_CALL_TIMEOUT} s")
 
@@ -89,7 +118,11 @@ def _agent_from(func: Any, given: list[str]) -> Any:
             signal.alarm(_CALL_TIMEOUT)
         with no_side_effects() as refused:
             got = func(*args, **kwargs)
-            if inspect.isawaitable(got):
+            if inspect.isgenerator(got):
+                got = list(itertools.islice(got, _MAX_ITEMS))
+            elif inspect.isasyncgen(got):
+                got = asyncio.run(first_items(got))
+            elif inspect.isawaitable(got):
                 got = asyncio.run(wait(got))
     except (Exception, SystemExit) as exc:
         why = f"; refused: {', '.join(dict.fromkeys(refused))}" if refused else ""
@@ -98,7 +131,7 @@ def _agent_from(func: Any, given: list[str]) -> Any:
         if alarm:
             signal.alarm(0)
             signal.signal(signal.SIGALRM, before)
-    for one in got if isinstance(got, (tuple, list)) else [got]:
+    for one in got.values() if isinstance(got, dict) else got if isinstance(got, (tuple, list)) else [got]:
         if _is_agent(one):
             return one
     raise LoadError(f"{func.__name__}() neither returned nor ran an agent")

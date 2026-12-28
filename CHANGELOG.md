@@ -12,6 +12,7 @@
 - `hopscope prove --stand-ins`: loads a project whose dependencies are not installed; what was replaced is listed.
   Agents built inside functions or scripts are taken at the moment they are run. `--isolated` for throwaway containers.
 - `scripts/survey/run.sh LIST`: runs `prove` on public projects at pinned commits, each in a container without network.
+  `scripts/survey/find.py LIST` picks projects whose agents have tools that really act and are not gated.
 - `hopscope record --agent NAME --out DIR [--serves URL] -- COMMAND`: runs an agent with its A2A and MCP traffic
   tapped and its code unchanged. HTTP goes through a loopback proxy that belongs to that agent, so the caller of
   every request is known; stdio MCP servers are tapped by shims on the agent's PATH. Reads A2A v0.3 and v1.0

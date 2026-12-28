@@ -141,6 +141,6 @@ def find_roots(folder: Path) -> list[str]:
     out = []
     for i, a in enumerate(agents):
         name = a.func or a.var or "(run)"  # written straight into a call at the top of a script
-        if i not in used and not a.owner:
-            out.append(f"{a.file.path}:{name}")
+        if i not in used and (not a.owner or a.func):
+            out.append(f"{a.file.path}:{a.owner + '.' if a.owner else ''}{name}")
     return list(dict.fromkeys(out))
