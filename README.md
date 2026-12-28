@@ -50,6 +50,25 @@ git clone https://github.com/evkir/hopscope && cd hopscope && uv run --with open
 - MCP, hosted and built-in tools are not tested; those it meets are listed as such.
 - It imports your code. Run it on your own project, not on code you do not trust.
 
+**In CI**
+
+```yaml
+name: agents
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: evkir/hopscope@main
+```
+
+Save it as `.github/workflows/agents.yml`. No keys and no settings: dependencies come from your `pyproject.toml` or
+`requirements.txt`, findings are annotated in the pull request and listed in the job summary. Pin a commit SHA once it works for you.
+[All inputs](docs/prove.md#github-action).
+
 Dependencies not installed? Add `--stand-ins`: missing packages get inert objects, and the report lists them. Without `uv`,
 `pip install git+https://github.com/evkir/hopscope` into the project's environment. SARIF, baselines and arguments:
 [docs/prove.md](docs/prove.md).
@@ -167,7 +186,7 @@ uvx --from git+https://github.com/evkir/hopscope hopscope-audit records   # same
 
 Your own agents record themselves with two passive taps (ASGI middleware on ingress, an `httpx` hook on
 egress), and a TOML map turns their scopes into capabilities. In CI the same runs as a GitHub Action
-(`uses: evkir/hopscope@<tag>`) that uploads SARIF to code scanning. Formats are versioned
+(`uses: evkir/hopscope/audit@main`, better pinned to a commit) that uploads SARIF to code scanning. Formats are versioned
 (`hopscope.wire/v1`, `hopscope.audit/v1`) with JSON Schemas in the package. See [docs/audit.md](docs/audit.md).
 
 ## What did an agent get done through others?

@@ -242,7 +242,7 @@ def test_relative_imports_work(tmp_path):
 def test_sarif_points_at_the_code_and_baseline_is_stable():
     tool = ToolInfo("pay", code=CODE, file=str(APPS / "adk_app.py"), line=11)
     r = judged({"a": [PAY], "b": [tool]}, {"a": ["b"]}, {("a", "pay"): True})
-    keys = baseline_doc(r)["allowed"]
+    keys = baseline_doc(f.key for f in r.findings)["allowed"]
     assert keys == ["HSP001|a>b|pay|a:pay"]
     res = to_sarif(r, frozenset(keys))["runs"][0]["results"][0]
     assert res["baselineState"] == "unchanged" and res["locations"][0]["physicalLocation"]["region"]["startLine"] == 11
@@ -527,3 +527,23 @@ def test_readme_opens_with_the_real_output_of_the_example(capsys):
         return re.sub(r"openai-agents [\d.]+", "openai-agents X", text).strip()
 
     assert plain(capsys.readouterr().out) == plain(shown)
+
+
+def test_a_folder_writes_sarif_from_here_and_accepts_a_baseline(capsys, monkeypatch, tmp_path):
+    pytest.importorskip("agents")
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(root)
+    sarif, base, report = tmp_path / "s.sarif", tmp_path / "b.json", tmp_path / "r.json"
+    assert cli.main(["prove", "examples/support_desk", "--sarif", str(sarif), "--report", str(report)]) == 1
+    result = json.loads(sarif.read_text())["runs"][0]["results"][0]
+    where = result["locations"][0]["physicalLocation"]
+    assert where["artifactLocation"]["uri"] == "examples/support_desk/app.py" and where["region"]["startLine"] == 24
+    assert result["level"] == "error" and result["baselineState"] == "new"
+    assert json.loads(report.read_text())["runs"][0]["agent"] == "app.py:triage"
+    assert cli.main(["prove", "examples/support_desk", "--write-baseline", str(base)]) == 0
+    capsys.readouterr()
+    assert cli.main(["prove", "examples/support_desk", "--baseline", str(base), "--sarif", str(sarif)]) == 0
+    assert "(known)" in capsys.readouterr().out
+    assert json.loads(sarif.read_text())["runs"][0]["results"][0]["baselineState"] == "unchanged"
+    base.write_text("{}")
+    assert cli.main(["prove", "examples/support_desk", "--baseline", str(base)]) == 4

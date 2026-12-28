@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from hopscope.prove.find import find_roots
-from hopscope.prove.report import _safe
+from hopscope.prove.report import _safe, baseline_doc, load_baseline, sarif_of
 from hopscope.scan.findings import Severity
 
 REPORT = "hopscope.prove.folder/v1"
@@ -40,9 +41,14 @@ def _one(folder: Path, spec: str, args: argparse.Namespace) -> dict[str, Any]:
 
 
 def run_folder(args: argparse.Namespace) -> int:
-    if args.args or args.context or args.baseline or args.write_baseline or args.sarif:
-        print("error: --args, --context, --baseline, --write-baseline and --sarif need one agent: FILE.py:NAME", file=sys.stderr)
+    if args.args or args.context:
+        print("error: --args and --context need one agent: FILE.py:NAME", file=sys.stderr)
         return 2
+    try:
+        known = load_baseline(Path(args.baseline)) if args.baseline else frozenset()
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 4
     folder = Path(args.agent).resolve()
     roots = find_roots(folder)
     if not roots:
@@ -52,20 +58,42 @@ def run_folder(args: argparse.Namespace) -> int:
     for n, spec in enumerate(roots, 1):
         print(f"[{n}/{len(roots)}] {_safe(spec)}", file=sys.stderr, flush=True)
         runs.append(_one(folder, spec, args))
+        for f in runs[-1].get("findings", ()):
+            f["key"] = f"{spec}|{f['key']}"  # two root agents may have the same path
+            f["known"] = f["key"] in known
+            f["at"] = _from_here(folder, f["file"]) if f["file"] else None
+    doc = {"schema": REPORT, "runs": runs}
+    try:
+        if args.report:
+            Path(args.report).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        if args.sarif:
+            Path(args.sarif).write_text(json.dumps(sarif_of(runs), indent=2) + "\n", encoding="utf-8")
+        if args.write_baseline:
+            keys = [f["key"] for r in runs for f in r.get("findings", ())]
+            Path(args.write_baseline).write_text(json.dumps(baseline_doc(keys), indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 4
     if args.json:
-        print(json.dumps({"schema": REPORT, "runs": runs}, indent=2))
+        print(json.dumps(doc, indent=2))
     else:
         print(_text(runs))
     good = [r for r in runs if any(o["ran"] or o["approvals_asked"] for o in r.get("observations", ()))]
     if not good:
         print("error: nothing was proved: no agent could be loaded and run", file=sys.stderr)
         return 4
-    if args.fail_on == "none":
+    if args.write_baseline or args.fail_on == "none":
         return 0
     floor = Severity[args.fail_on.upper()]
-    if any(Severity[f["severity"].upper()] >= floor for r in good for f in r["findings"]):
+    if any(Severity[f["severity"].upper()] >= floor and not f["known"] for r in good for f in r["findings"]):
         return 1
     return 1 if args.strict and (len(good) < len(runs) or any(r["undecided"] for r in good)) else 0
+
+
+def _from_here(folder: Path, file: str) -> str:
+    """As seen from where hopscope was started: that is what code scanning and annotations need."""
+    path = os.path.relpath(folder / file)
+    return str(folder / file) if path.startswith("..") else Path(path).as_posix()
 
 
 def _n(count: int, what: str) -> str:
@@ -86,7 +114,7 @@ def _text(runs: list[dict[str, Any]]) -> str:
         for f in r["findings"]:
             total += 1
             at = f"  {f['file']}:{f['line']}" if f["file"] else ""
-            lines += [f"  {f['severity'].upper():<6} {f['rule']}  {' -> '.join(f['path'])} -> {f['tool']} [{f['effect']}]{at}", f"         {f['detail']}"]
+            lines += [f"  {f['severity'].upper():<6} {f['rule']}  {' -> '.join(f['path'])} -> {f['tool']} [{f['effect']}]{at}{'  (known)' if f['known'] else ''}", f"         {f['detail']}"]
         if r["undecided"]:
             lines.append(f"  not decided: {len(r['undecided'])}, first: {r['undecided'][0][:200]}")
         if r["not_tested"]:

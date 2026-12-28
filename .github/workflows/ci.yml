@@ -47,25 +47,25 @@ jobs:
       - run: mkdir -p reports
       - run: HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose run --rm range
       - run: test -s reports/report.html && test -s reports/hopscope.sarif && test -s reports/runs.jsonl
-  action:
+  audit-action:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - id: esc
-        uses: ./
+        uses: ./audit
         continue-on-error: true
         with:
           records: tests/fixtures/audit/a2a-v1-escalating
           target: self-test-escalating
           junit: reports/escalating.xml
           upload-sarif: "false"
-      - uses: ./
+      - uses: ./audit
         with:
           records: tests/fixtures/audit/a2a-v1-clean
           sarif: reports/clean.sarif
           upload-sarif: "false"
       - id: dvaa
-        uses: ./
+        uses: ./audit
         continue-on-error: true
         with:
           records: tests/fixtures/dvaa/0.9.2/chain
@@ -73,7 +73,7 @@ jobs:
           sarif: reports/dvaa.sarif
           upload-sarif: "false"
       - id: aat
-        uses: ./
+        uses: ./audit
         continue-on-error: true
         with:
           records: tests/fixtures/audit/aat-chain
@@ -99,3 +99,47 @@ jobs:
           test -s hopscope-audit.sarif
           test -s reports/escalating.xml
           test -s reports/clean.sarif
+  prove-action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: A project of its own with requirements.txt
+        run: |
+          mkdir -p outside/desk
+          cp examples/support_desk/app.py outside/desk/
+          echo openai-agents > outside/desk/requirements.txt
+      - id: found
+        uses: ./
+        continue-on-error: true
+        with:
+          path: outside/desk
+      - run: cp hopscope-prove.sarif found.sarif
+      - id: loose
+        uses: ./
+        with:
+          path: examples/support_desk
+          fail-on: none
+          uv-args: --extra frameworks
+      - id: broken
+        uses: ./
+        continue-on-error: true
+        with:
+          path: src
+      - name: The shell is found, and a project without agents is not a pass
+        env:
+          FOUND_OUTCOME: ${{ steps.found.outcome }}
+          FOUND_RC: ${{ steps.found.outputs.exit-code }}
+          FOUND_N: ${{ steps.found.outputs.findings }}
+          LOOSE_RC: ${{ steps.loose.outputs.exit-code }}
+          LOOSE_N: ${{ steps.loose.outputs.findings }}
+          BROKEN_OUTCOME: ${{ steps.broken.outcome }}
+          BROKEN_RC: ${{ steps.broken.outputs.exit-code }}
+        run: |
+          test "$FOUND_OUTCOME" = failure
+          test "$FOUND_RC" = 1
+          test "$FOUND_N" = 1
+          test "$LOOSE_RC" = 0
+          test "$LOOSE_N" = 1
+          test "$BROKEN_OUTCOME" = failure
+          test "$BROKEN_RC" = 4
+          grep -q outside/desk/app.py found.sarif

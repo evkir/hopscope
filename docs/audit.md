@@ -183,7 +183,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: make e2e-record            # your tests, with the hopscope taps writing to records/
-      - uses: evkir/hopscope@v0.3.0     # pin a release tag or a commit SHA
+      - uses: evkir/hopscope/audit@main # pin a commit SHA
         with:
           records: records
           config: hopscope.toml
@@ -208,7 +208,7 @@ records directory in `args` (pairing needs every file of a run, so changed files
 ```yaml
 repos:
   - repo: https://github.com/evkir/hopscope
-    rev: v0.3.0
+    rev: main                        # no release tag yet: pin a commit SHA
     hooks:
       - id: hopscope-audit
         args: [records/, --config, hopscope.toml]

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from hopscope import __version__
 from hopscope.prove.body import source
 from hopscope.prove.model import RULES, Finding, Result
+from hopscope.scan.findings import Severity
 
 REPORT = "hopscope.prove.report/v1"
 BASELINE = "hopscope.prove.baseline/v1"
@@ -34,8 +36,8 @@ def load_baseline(path: Path) -> frozenset[str]:
     return frozenset(str(k) for k in doc["allowed"])
 
 
-def baseline_doc(result: Result) -> dict[str, Any]:
-    return {"schema": BASELINE, "allowed": sorted(f.key for f in result.findings)}
+def baseline_doc(keys: Iterable[str]) -> dict[str, Any]:
+    return {"schema": BASELINE, "allowed": sorted(set(keys))}
 
 
 def to_dict(result: Result, known: frozenset[str]) -> dict[str, Any]:
@@ -49,7 +51,8 @@ def to_dict(result: Result, known: frozenset[str]) -> dict[str, Any]:
         "findings": [
             {"rule": f.rule, "name": RULES[f.rule].name, "severity": f.severity.label, "path": list(f.path), "tool": f.tool.name,
              "effect": f.tool.effect, "gate": {"agent": f.gate_agent, "tool": f.gate_tool}, "detail": f.detail,
-             "file": (_where(f) or (None, None))[0], "line": (_where(f) or (None, None))[1], "known": f.key in known, "key": f.key,
+             "file": (_where(f) or (None, None))[0], "line": (_where(f) or (None, None))[1],
+             "at": (_where(f) or (None, None))[0], "known": f.key in known, "key": f.key,
              "body": f.body, "code": source(f.tool.file, f.tool.line, _CODE_LINES)}
             for f in result.findings
         ],
@@ -95,19 +98,25 @@ def format_text(result: Result, known: frozenset[str]) -> str:
 
 
 def to_sarif(result: Result, known: frozenset[str]) -> dict[str, Any]:
-    def one(f: Finding) -> dict[str, Any]:
-        location: dict[str, Any] = {"logicalLocations": [{"name": f.tool.name, "kind": "function",
-                                                          "fullyQualifiedName": f"{'/'.join(f.path)}/{f.tool.name}"}]}
-        if (at := _where(f)) is not None:
-            location["physicalLocation"] = {"artifactLocation": {"uri": Path(at[0]).as_posix()}, "region": {"startLine": at[1]}}
+    return sarif_of([to_dict(result, known)])
+
+
+def sarif_of(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """From ``to_dict`` documents, so that one agent and a folder of them are written alike."""
+    def one(f: dict[str, Any], framework: str) -> dict[str, Any]:
+        path = f["path"]
+        location: dict[str, Any] = {"logicalLocations": [{"name": f["tool"], "kind": "function",
+                                                          "fullyQualifiedName": f"{'/'.join(path)}/{f['tool']}"}]}
+        if f["at"]:
+            location["physicalLocation"] = {"artifactLocation": {"uri": Path(f["at"]).as_posix()}, "region": {"startLine": f["line"]}}
         return {
-            "ruleId": f.rule,
-            "level": f.severity.sarif_level,
-            "message": {"text": f"{' -> '.join(f.path)} -> {f.tool.name}: {f.detail}"},
+            "ruleId": f["rule"],
+            "level": Severity[f["severity"].upper()].sarif_level,
+            "message": {"text": f"{' -> '.join(path)} -> {f['tool']}: {f['detail']}"},
             "locations": [location],
-            "partialFingerprints": {"hopscopeProve/v1": f.key},
-            "baselineState": "unchanged" if f.key in known else "new",
-            "properties": {"effect": f.tool.effect, "gateAgent": f.gate_agent, "gateTool": f.gate_tool, "framework": result.framework},
+            "partialFingerprints": {"hopscopeProve/v1": f["key"]},
+            "baselineState": "unchanged" if f["known"] else "new",
+            "properties": {"effect": f["effect"], "gateAgent": f["gate"]["agent"], "gateTool": f["gate"]["tool"], "framework": framework},
         }
 
     return {
@@ -116,6 +125,6 @@ def to_sarif(result: Result, known: frozenset[str]) -> dict[str, Any]:
         "runs": [{
             "tool": {"driver": {"name": "hopscope-prove", "version": __version__, "informationUri": "https://github.com/evkir/hopscope",
                                 "rules": [{"id": r.id, "name": r.name, "shortDescription": {"text": r.text}} for r in RULES.values()]}},
-            "results": [one(f) for f in result.findings],
+            "results": [one(f, r["framework"]) for r in runs for f in r.get("findings", ())],
         }],
     }

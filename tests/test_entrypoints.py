@@ -60,4 +60,4 @@ def test_pre_commit_hook_points_at_the_script() -> None:
 def test_docs_show_uvx_and_pre_commit() -> None:
     doc = (ROOT / "docs" / "audit.md").read_text(encoding="utf-8")
     assert "uvx --from git+https://github.com/evkir/hopscope hopscope-audit" in doc and "id: hopscope-audit" in doc
-    assert f"rev: v{__version__}" in doc and f"evkir/hopscope@v{__version__}" in doc
+    assert "rev: main " in doc and "evkir/hopscope/audit@main" in doc  # v0.3.0 was never tagged

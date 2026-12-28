@@ -30,6 +30,7 @@ def add_parser(sub: Any) -> None:
     p.add_argument("--baseline", metavar="FILE", help="findings you accept")
     p.add_argument("--write-baseline", metavar="FILE", help="accept everything found now and write it to FILE")
     p.add_argument("--json", action="store_true", help="print hopscope.prove.report/v1")
+    p.add_argument("--report", metavar="FILE", help="also write the JSON report to FILE")
     p.add_argument("--sarif", metavar="FILE", help="write SARIF 2.1.0")
     p.add_argument("--max-depth", type=int, default=6, metavar="N", help="longest chain of hand-overs to follow (default 6)")
     p.add_argument("--max-paths", type=int, default=200, metavar="N", help="most paths to follow (default 200)")
@@ -83,7 +84,9 @@ def run_prove(args: argparse.Namespace) -> int:
             result = asyncio.run(prove(adapter, given=given, depth=args.max_depth, limit=args.max_paths))
             result.replaced = replaced
         if args.write_baseline:
-            Path(args.write_baseline).write_text(json.dumps(baseline_doc(result), indent=2) + "\n", encoding="utf-8")
+            Path(args.write_baseline).write_text(json.dumps(baseline_doc(f.key for f in result.findings), indent=2) + "\n", encoding="utf-8")
+        if args.report:
+            Path(args.report).write_text(json.dumps({"agent": args.agent, **to_dict(result, known)}, indent=2) + "\n", encoding="utf-8")
         if args.sarif:
             Path(args.sarif).write_text(json.dumps(to_sarif(result, known), indent=2) + "\n", encoding="utf-8")
     except (LoadError, OSError, ValueError) as exc:
