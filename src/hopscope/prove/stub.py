@@ -23,6 +23,7 @@ from typing import Any
 
 _REAL = ("google.adk", "google.genai", "agents", "openai", "hopscope", "pydantic")
 _PLACEHOLDER = "1"
+_ENV_IN_TEXT = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]+")
 
 
@@ -152,9 +153,15 @@ def stand_ins(file: Path, base: Path) -> Iterator[_Finder]:
 def fill_env(exc: BaseException) -> str | None:
     """A variable the project insists on gets a placeholder. Returns its name."""
     if isinstance(exc, KeyError) and exc.args and isinstance(exc.args[0], str) and _ENV_NAME.fullmatch(exc.args[0]):
-        if exc.args[0] not in os.environ:
-            os.environ[exc.args[0]] = _PLACEHOLDER
-            return exc.args[0]
+        names = [exc.args[0]]
+    elif isinstance(exc, (ValueError, RuntimeError, OSError, AssertionError)) and re.search(r"environment|env\b|\.env|must be set|not set|API key", str(exc), re.IGNORECASE):
+        names = _ENV_IN_TEXT.findall(str(exc))
+    else:
+        names = []
+    for name in names:
+        if name not in os.environ:
+            os.environ[name] = _PLACEHOLDER
+            return name
     return None
 
 
@@ -271,6 +278,17 @@ def argument(name: str, annotation: object) -> Any:
         if kind.startswith(word):
             return value
     return Stub(name)
+
+
+def blank(cls: type) -> Any:
+    """An instance whose constructor did not run: methods are real, whatever it would have stored is a stand-in."""
+
+    def missing(_self: Any, name: str) -> Any:
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+        return Stub(name)
+
+    return object.__new__(type(cls.__name__, (cls,), {"__getattr__": missing}))
 
 
 def forget(base: Path) -> None:

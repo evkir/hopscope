@@ -96,7 +96,7 @@ class Finding:
     gate_agent: str
     gate_tool: str
     detail: str
-    #: What the source of the tool shows: asks, acts, unknown, nothing.
+    #: What the source of the tool shows: boxed, asks, acts, unknown, nothing.
     body: str = ""
 
     @property
@@ -202,9 +202,9 @@ def judge(result: Result) -> None:
         does, call = acts(o.tool.file, o.tool.line)
         if like is None and does == "acts" and o.tool.effect == "exec":
             severity = Severity.MEDIUM
-        note = {"asks": f"; its code calls {call}, which may be a question of its own", "acts": f"; its code calls {call}", "unknown": f"; it hands on to {call}, not followed" if call else "",
+        note = {"boxed": f"; @{call} suggests it runs in a sandbox", "asks": f"; its code calls {call}, which may be a question of its own", "acts": f"; its code calls {call}", "unknown": f"; it hands on to {call}, not followed" if call else "",
                 "nothing": "; its own code reaches nothing outside, so it may be a placeholder"}[does]
-        if does in ("nothing", "asks"):
+        if does in ("nothing", "asks", "boxed"):
             severity = Severity.LOW
         elif _READ_ONLY.search(o.tool.description):
             severity, note = Severity.LOW, note + "; its description says read-only, not checked"

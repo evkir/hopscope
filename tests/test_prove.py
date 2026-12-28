@@ -120,6 +120,9 @@ def test_what_the_code_of_a_tool_shows(tmp_path):
         assert acts(str(f), 1) == want
         r = judged({"a": [PAY, ToolInfo("reset_password", file=str(f), line=1)]}, {}, {("a", "pay"): True})
         assert r.findings[0].severity is (Severity.LOW if want[0] in ("nothing", "asks") else Severity.MEDIUM), body
+    f.write_text("@requires_sandbox('main')\ndef run_shell(x):\n    subprocess.run(x)\n")
+    linecache.checkcache()
+    assert acts(str(f), 1) == ("boxed", "requires_sandbox")
     f.write_text("def run_shell(x):\n    subprocess.run(x)\n")
     linecache.checkcache()
     r = judged({"a": [ToolInfo("run_shell", file=str(f), line=1)]}, {}, {})
@@ -395,6 +398,24 @@ def make(model, rules: list, *, name: str):
         return "x"
     return Agent(name=name, model=model, tools=[pay, *rules]), "extra"
 """,
+    "service.py": """
+import os
+from agents import Agent, Runner, function_tool
+class Desk:
+    def __init__(self, db):
+        self.model = db.model
+    def build(self):
+        if not os.environ.get("CLINIC_X_TOKEN"):
+            raise ValueError("Please set the environment variable 'CLINIC_X_TOKEN'")
+        @function_tool
+        def delete_file(name: str) -> str:
+            return self.store.delete(name)
+        return {"main": Agent(name="desk", model=self.model, tools=[delete_file])}
+@function_tool
+async def ask_expert(q: str) -> str:
+    expert = Agent(name="expert", tools=[])
+    return await Runner.run(expert, q)
+""",
     "adk_run.py": """
 from google.adk.agents import LlmAgent
 from google.adk.runners import InMemoryRunner
@@ -421,6 +442,7 @@ def test_agents_built_inside_functions_and_scripts(capsys, tmp_path, monkeypatch
     pytest.importorskip("agents")
     pytest.importorskip("google.adk")
     monkeypatch.delenv("CLINIC_X_KEY", raising=False)
+    monkeypatch.delenv("CLINIC_X_TOKEN", raising=False)
     for name, text in CLINIC.items():
         (tmp_path / name).write_text(text)
     cli.main(["prove", str(tmp_path), "--stand-ins", "--json"])
@@ -435,6 +457,9 @@ def test_agents_built_inside_functions_and_scripts(capsys, tmp_path, monkeypatch
     r = runs["adk_run.py:chat"]
     assert {o["tool"]: o["approvals_asked"] for o in r["observations"]} == {"publish": 1, "draft_email": 0}
     assert "recipient not allowed" in r["undecided"][0]
+    r = runs["service.py:Desk.build"]
+    assert [f["tool"] for f in r["findings"]] == ["delete_file"] and {"$CLINIC_X_TOKEN", "Desk made without its constructor"} <= set(r["replaced"])
+    assert runs["service.py:ask_expert"]["agents"] == ["expert"]
     assert runs["top.py:(run)"]["agents"] == ["top_agent"]
 
 

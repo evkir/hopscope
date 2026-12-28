@@ -24,7 +24,8 @@ def main() -> None:
             continue
         good = [r for r in runs if any(o["ran"] or o["approvals_asked"] for o in r.get("observations", ()))]
         if not good:
-            failed.append(f"{repo}: {next((r['error'] for r in runs if 'error' in r), 'no tool was reached')}")
+            why = [r["error"] for r in runs if "error" in r] or [u for r in runs for u in [*r["undecided"], *r["not_tested"]]] or ["no tools"]
+            failed += [f"{repo}: {x}" for x in list(dict.fromkeys(why))[:4]]
             continue
         ran += 1
         obs = [o for r in good for o in r["observations"]]
@@ -44,6 +45,12 @@ def main() -> None:
             why.setdefault(u.split(": ", 1)[-1], u.split(": ", 1)[0])
         for reason, call in list(why.items())[:3]:
             print(f"  undecided {clean(call, 90)}: {clean(reason, 260)}")
+        lost = {}
+        for r in runs:
+            if "error" in r:
+                lost.setdefault(r["error"][:120], r)
+        for r in list(lost.values())[:6]:
+            print(f"  not loaded {clean(r['agent'], 90)}: {clean(r['error'], 220)}")
         code += [(repo, f) for f in rows.values() if f["severity"] != "low" or f.get("body") == "acts"]
     print(f"\n{projects} projects, {ran} ran, {found} with a finding above low")
     for x in failed:

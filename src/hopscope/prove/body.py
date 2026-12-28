@@ -41,7 +41,7 @@ def _dotted(e: ast.AST) -> str:
 
 
 def acts(file: str | None, line: int | None) -> tuple[str, str]:
-    """``("asks", call)``, ``("acts", call)``, ``("unknown", call it hands on to)`` or ``("nothing", "")``."""
+    """``("boxed", decorator)``, ``("asks", call)``, ``("acts", call)``, ``("unknown", call it hands on to)`` or ``("nothing", "")``."""
     text = textwrap.dedent("\n".join(source(file, line)))
     try:
         tree = ast.parse(text)
@@ -49,6 +49,8 @@ def acts(file: str | None, line: int | None) -> tuple[str, str]:
         return "unknown", ""
     if not tree.body or not isinstance(tree.body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
         return "unknown", ""
+    if box := next((name for d in tree.body[0].decorator_list if "sandbox" in (name := _dotted(d)).lower()), None):
+        return "boxed", box
     return read_function(tree.body[0])
 
 
