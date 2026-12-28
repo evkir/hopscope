@@ -20,6 +20,8 @@ classifiers = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.8", "jsonschema>=4.23"]
+# what `hopscope prove` is tested on; the tests skip a framework that is not installed
+frameworks = ["openai-agents>=0.20,<1", "google-adk>=2,<3"]
 
 [project.scripts]
 hopscope = "hopscope.cli:main"

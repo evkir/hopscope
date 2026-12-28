@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- `hopscope prove FILE.py:NAME`: shows that an approval gate is lost when an agent hands work on. Loads agents of the
+  OpenAI Agents SDK or Google ADK, replaces the model with a script and tool bodies with canaries, and drives the real
+  framework down every path. `HSP001` a tool that needs approval on an agent ran without it further down, `HSP002` the
+  same action needs approval on one path only. No keys, no model calls. Text, JSON, SARIF, baseline.
 - `hopscope record --agent NAME --out DIR [--serves URL] -- COMMAND`: runs an agent with its A2A and MCP traffic
   tapped and its code unchanged. HTTP goes through a loopback proxy that belongs to that agent, so the caller of
   every request is known; stdio MCP servers are tapped by shims on the agent's PATH. Reads A2A v0.3 and v1.0
@@ -12,6 +16,9 @@
   agent that is not in its own reach, `HSR002` a tool was executed for a request without a credential header,
   `HSR003` a received credential was passed on. Baseline file, JSON, SARIF with `baselineState`; exit 1 on new
   findings, 4 when nothing was recorded. Says what it could not see (https, agents not recorded).
+- Tool effects: `exec` (high) for tools that run commands or code, also recognised from the tool description while
+  recording; `readOnlyHint: false` counts as write. A call that may belong to several overlapping requests fails
+  `hopscope reach` only if it would be new under each of them.
 - `scripts/accept/run.sh`: acceptance on a third-party system: the airbnb_planner_multiagent sample of a2a-samples at a
   pinned commit, agents unmodified, decisions made by a local Ollama model.
 - `hopscope scan URL...`: reads the AgentCard and asks the endpoint for a random task id without a credential.

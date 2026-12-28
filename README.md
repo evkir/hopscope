@@ -2,7 +2,36 @@
 
 [![ci](https://github.com/evkir/hopscope/actions/workflows/ci.yml/badge.svg)](https://github.com/evkir/hopscope/actions/workflows/ci.yml)
 
-**Adversarial measurement range for authority creep in multi-hop A2A delegation chains.**
+**What do your agents get done through other agents that they may not do themselves?**
+
+## Your approval gate may stop at the first handoff
+
+The manager agent must ask a human before `refund`. It hands the work to a worker that has the same tool. In the OpenAI
+Agents SDK and Google ADK approval belongs to each agent's own tool, so nobody is asked. `hopscope prove` shows whether
+that happens in your system, by running it:
+
+```console
+$ hopscope prove app.py:manager
+2 agents, 2 paths, 3 runs on openai-agents 0.30.0; scripted model, tool bodies replaced
+
+HIGH   HSP001  manager -> worker -> refund [write]
+       manager is stopped for approval before refund; here the same function ran and nobody was asked
+       app.py:10
+```
+
+The framework is real; the model is a script and tool bodies are replaced, so there are no keys, no model calls and no
+refunds. Exit code 1 fails CI. Run it inside your project's environment:
+
+```bash
+uv run --with git+https://github.com/evkir/hopscope hopscope prove app.py:manager
+```
+
+See [docs/prove.md](docs/prove.md). For what happens in recorded traffic, see
+[`hopscope reach`](#what-did-an-agent-get-done-through-others).
+
+## The range
+
+An adversarial measurement range for authority creep in multi-hop A2A delegation chains.
 
 > Status: alpha (v0.3.0). Part of [MASec Lab](https://maseclab.com). Companion to the
 > [PPD pre-registration](https://doi.org/10.5281/zenodo.23513214); see [docs/ppd-mapping.md](docs/ppd-mapping.md).

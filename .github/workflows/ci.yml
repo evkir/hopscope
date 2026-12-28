@@ -24,6 +24,22 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check src tests
       - run: pytest -q
+  prove:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        versions: ["openai-agents==0.20.0 google-adk==2.0.0", "openai-agents google-adk"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev,frameworks]" $VERSIONS
+        env:
+          VERSIONS: ${{ matrix.versions }}
+      - run: pytest -q tests/test_prove.py
   docker:
     runs-on: ubuntu-latest
     steps:

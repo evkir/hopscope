@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from hopscope.audit.wire import SEND_METHODS
+from hopscope.reach.effect import from_description, from_name
 from hopscope.reach.events import EventWriter
 
 log = logging.getLogger(__name__)
@@ -102,6 +103,8 @@ def _tool(t: dict[str, Any]) -> dict[str, Any]:
     hints = t.get("annotations")
     if isinstance(hints, dict):
         out |= {k: hints[k] for k in ("readOnlyHint", "destructiveHint") if isinstance(hints.get(k), bool)}
+    if from_name(t["name"]) != "exec" and (effect := from_description(t.get("description"))) != "unknown":
+        out["effect"] = effect
     return out
 
 

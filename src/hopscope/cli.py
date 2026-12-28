@@ -214,9 +214,11 @@ def main(argv: list[str] | None = None) -> int:
     from hopscope.audit import cli as audit_cli
 
     audit_cli.add_parser(sub)
+    from hopscope.prove import cli as prove_cli
     from hopscope.reach import cli as reach_cli
 
     reach_cli.add_parsers(sub)
+    prove_cli.add_parser(sub)
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -227,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
         return reach_cli.run_record(args)
     if args.command == "reach":
         return reach_cli.run_reach(args)
+    if args.command == "prove":
+        return prove_cli.run_prove(args)
     if args.command == "probe":
         return _probe(args)
     if args.command == "scan":
