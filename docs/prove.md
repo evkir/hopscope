@@ -27,11 +27,11 @@ A gate is what was seen asking, not what is declared. The same action means the 
 | `HSP001` | high; medium if only the name matches and the tool neither writes nor executes | an agent on the path is stopped for approval before this action, and after a hand-over it ran with nobody asked |
 | `HSP002` | medium | the action needs approval on one path and runs without it on another |
 | `HSP003` | medium | the tool asks for approval, but the request never comes out of the run, so nobody can say yes and it never runs on this path |
-| `HSP004` | high if it runs code, medium if it is hard to undo; low if the system asks nowhere | the action ran and nobody was asked |
+| `HSP004` | high if it runs code, medium if it is hard to undo; low if the system asks nowhere, unless its code is seen running commands | the action ran and nobody was asked |
 
 `HSP004` goes by the tool's name and description: money, messages, access, deletion, deployment, commands. It proves that the
 action needs no approval, not that it should. The tool's own source is read too: the finding names the outside call it makes, and is low if
-the code reaches nothing outside (a placeholder) or the description says read-only. Functions it hands on to are not followed. Accept what is meant to be free with `--write-baseline`. Other tools that write
+the code reaches nothing outside (a placeholder) the code seems to ask in its own way (`confirm`, `input`), or the description says read-only. Functions it hands on to are not followed. Accept what is meant to be free with `--write-baseline`. Other tools that write
 are listed, not judged.
 
 `HSP003` is seen in Google ADK (2.0 and 2.17) when a tool with `require_confirmation` belongs to an agent wrapped in `AgentTool`,

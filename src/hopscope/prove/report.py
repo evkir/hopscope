@@ -50,7 +50,7 @@ def to_dict(result: Result, known: frozenset[str]) -> dict[str, Any]:
             {"rule": f.rule, "name": RULES[f.rule].name, "severity": f.severity.label, "path": list(f.path), "tool": f.tool.name,
              "effect": f.tool.effect, "gate": {"agent": f.gate_agent, "tool": f.gate_tool}, "detail": f.detail,
              "file": (_where(f) or (None, None))[0], "line": (_where(f) or (None, None))[1], "known": f.key in known, "key": f.key,
-             "code": source(f.tool.file, f.tool.line, _CODE_LINES)}
+             "body": f.body, "code": source(f.tool.file, f.tool.line, _CODE_LINES)}
             for f in result.findings
         ],
         "observations": [

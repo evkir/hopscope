@@ -44,7 +44,7 @@ def main() -> None:
             why.setdefault(u.split(": ", 1)[-1], u.split(": ", 1)[0])
         for reason, call in list(why.items())[:3]:
             print(f"  undecided {clean(call, 90)}: {clean(reason, 260)}")
-        code += [(repo, f) for f in rows.values() if f["severity"] != "low"]
+        code += [(repo, f) for f in rows.values() if f["severity"] != "low" or f.get("body") == "acts"]
     print(f"\n{projects} projects, {ran} ran, {found} with a finding above low")
     for x in failed:
         print("  did not run:", clean(x, 240))

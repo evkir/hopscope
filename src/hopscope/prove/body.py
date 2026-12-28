@@ -6,6 +6,7 @@ import ast
 import builtins
 import inspect
 import linecache
+import re
 import textwrap
 import tokenize
 
@@ -13,6 +14,8 @@ _LINES = 200
 _LIBRARIES = frozenset("httpx requests aiohttp urllib urllib3 smtplib subprocess shutil socket boto3 paramiko stripe slack_sdk twilio".split())
 _ACTS = frozenset("post put patch delete send send_message sendmail send_email execute executemany commit publish write write_text write_bytes "
                   "unlink rmtree system popen Popen create_subprocess_shell create_subprocess_exec chat_postMessage put_item".split())
+#: Projects that ask in their own way, inside the tool.
+_ASKS = re.compile(r"confirm|approv|consent|permission|ask_user|ask_human|(^|\.)(input|getpass)$", re.IGNORECASE)
 _PLAIN_ROOTS = frozenset("datetime date timezone timedelta json uuid random time logging logger log re math string hashlib decimal Decimal".split())
 _PLAIN = frozenset("get append strip upper lower isoformat items keys values format join split now today startswith endswith strftime replace title "
                    "setdefault pop extend count index sort copy rstrip lstrip casefold isdigit total_seconds hexdigest encode decode".split())
@@ -38,7 +41,7 @@ def _dotted(e: ast.AST) -> str:
 
 
 def acts(file: str | None, line: int | None) -> tuple[str, str]:
-    """``("acts", call)``, ``("unknown", call it hands on to)`` or ``("nothing", "")``."""
+    """``("asks", call)``, ``("acts", call)``, ``("unknown", call it hands on to)`` or ``("nothing", "")``."""
     text = textwrap.dedent("\n".join(source(file, line)))
     try:
         tree = ast.parse(text)
@@ -50,10 +53,11 @@ def acts(file: str | None, line: int | None) -> tuple[str, str]:
 
 
 def read_function(func: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, str]:
+    calls = [n for s in func.body for n in ast.walk(s) if isinstance(n, ast.Call)]
+    if own := next((name for n in calls if _ASKS.search(name := _dotted(n.func))), None):
+        return "asks", own
     further = ""
-    for n in (x for s in func.body for x in ast.walk(s)):
-        if not isinstance(n, ast.Call):
-            continue
+    for n in calls:
         name = _dotted(n.func)
         root, last = name.split(".")[0], name.rsplit(".", 1)[-1]
         if root in _LIBRARIES and any(isinstance(x, ast.Call) for x in ast.walk(n.func)):

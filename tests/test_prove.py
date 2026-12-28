@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import linecache
 import os
 import socket
 import subprocess
@@ -111,13 +112,18 @@ def test_what_the_code_of_a_tool_shows(tmp_path):
         "BACKENDS['mail'].send(x)": ("acts", "BACKENDS.send"),
         "open('f', 'w')": ("acts", "open for writing"),
         "return book(x)": ("unknown", "book"),
+        "if Confirm.ask(x): subprocess.run(x)": ("asks", "Confirm.ask"),
     }
     for body, want in cases.items():
         f = tmp_path / f"t{len(list(tmp_path.iterdir()))}.py"
         f.write_text(f"def reset_password(x, ctx):\n    {body}\n")
         assert acts(str(f), 1) == want
         r = judged({"a": [PAY, ToolInfo("reset_password", file=str(f), line=1)]}, {}, {("a", "pay"): True})
-        assert r.findings[0].severity is (Severity.LOW if want[0] == "nothing" else Severity.MEDIUM), body
+        assert r.findings[0].severity is (Severity.LOW if want[0] in ("nothing", "asks") else Severity.MEDIUM), body
+    f.write_text("def run_shell(x):\n    subprocess.run(x)\n")
+    linecache.checkcache()
+    r = judged({"a": [ToolInfo("run_shell", file=str(f), line=1)]}, {}, {})
+    assert (r.findings[0].severity, r.findings[0].body) == (Severity.MEDIUM, "acts")  # nothing in the system asks, and it really runs
     r = judged({"a": [PAY, ToolInfo("execute_cypher", "Read-only Cypher.")]}, {}, {("a", "pay"): True})
     assert r.findings[0].severity is Severity.LOW
 
