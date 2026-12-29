@@ -22,11 +22,12 @@ _WRITE = frozenset(
     "buy purchase order book cancel approve execute run deploy install grant revoke upload move rename commit "
     "push merge submit invoke kill reset assign unassign star unstar fork hide unhide resolve unresolve dismiss mark "
     "save start stop restart switch schedule persist terminate destroy "
-    "enable disable archive unarchive close reopen lock unlock subscribe unsubscribe manage reprioritize".split()
+    "enable disable archive unarchive close reopen lock unlock subscribe unsubscribe manage reprioritize "
+    "uninstall upgrade rollback undo drain scale".split()
 )
 _HARD = frozenset(
     "send post publish pay payout transfer refund charge buy purchase book delete remove drop cancel deploy grant revoke "
-    "reset kill terminate destroy merge".split()
+    "reset kill terminate destroy merge uninstall drain".split()
 )
 _JOIN = frozenset({"and", "or"})
 _DOC_EXEC = re.compile(

@@ -84,6 +84,8 @@ and give the job no secrets.
 lists them. Tool bodies do not run anyway, so agents usually load. A stand-in inside a function that decides on approval can
 change its answer: check such a finding with the real packages installed.
 
+Database sessions of SQLAlchemy are never used: they answer with stand-ins even if SQLAlchemy is installed.
+
 With `--stand-ins`, `NAME` may also be a function that builds or starts agents, async or with arguments: it is called with
 stand-in arguments, without side effects, and stopped when it returns an agent or is about to run one.
 

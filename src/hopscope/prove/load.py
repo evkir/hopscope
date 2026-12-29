@@ -6,6 +6,7 @@ import asyncio
 import importlib
 import inspect
 import itertools
+import re
 import signal
 import sys
 import threading
@@ -33,7 +34,7 @@ def load_with_stand_ins(spec: str, base: Path) -> tuple[Any, list[str]]:
     base = base.resolve()
     file = Path(spec.rpartition(":")[0])
     filled: list[str] = []
-    with stand_ins(file.resolve(), base) as finder, capture_runs(file.resolve(), base):
+    with stand_ins(file.resolve(), base) as finder, capture_runs(file.resolve(), base) as used:
         while True:
             given: list[str] = []
             try:
@@ -54,7 +55,7 @@ def load_with_stand_ins(spec: str, base: Path) -> tuple[Any, list[str]]:
                 filled.append(name)
                 forget(base)
                 continue
-            return obj, sorted({n.split(".")[0] for n in finder.replaced}) + filled + given
+            return obj, sorted({n.split(".")[0] for n in finder.replaced}) + filled + given + used
 
 
 def _bound(spec: str, obj: Any, given: list[str]) -> Any:
@@ -134,7 +135,21 @@ def _agent_from(func: Any, given: list[str]) -> Any:
     for one in got.values() if isinstance(got, dict) else got if isinstance(got, (tuple, list)) else [got]:
         if _is_agent(one):
             return one
-    raise LoadError(f"{func.__name__}() neither returned nor ran an agent")
+    said = next((s for one in reversed(got) if (s := _error_in(one))), "") if isinstance(got, list) else _error_in(got)
+    raise LoadError(f"{func.__name__}() neither returned nor ran an agent{'; it said: ' + said if said else ''}") from (RuntimeError(said) if said else None)
+
+
+def _error_in(answer: Any) -> str:
+    """Streaming endpoints catch their errors and send them to the client as text."""
+    text = answer if isinstance(answer, str) else str(answer) if isinstance(answer, dict) else ""
+    return " ".join(text.split())[:300] if re.search(r"error|exception|fail", text, re.IGNORECASE) else ""
+
+
+def _taken(name: str, file: Path) -> bool:
+    if name in sys.stdlib_module_names:
+        return True
+    there = getattr(sys.modules.get(name), "__file__", None)
+    return name in sys.modules and Path(there or "/").resolve() != file
 
 
 def _find(spec: str) -> Any:
@@ -153,6 +168,9 @@ def _find(spec: str) -> Any:
             folder = folder.parent
         if parts[-1] == "__init__":
             parts.pop()
+        if len(parts) == 1 and file.stem != "__init__" and _taken(parts[0], file):  # logging.py: name it from the folder above
+            parts.insert(0, folder.name)
+            folder = folder.parent
         target, where = ".".join(parts), str(folder)
     for p in (str(Path.cwd()), where):
         if p in sys.path:

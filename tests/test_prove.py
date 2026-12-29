@@ -547,3 +547,108 @@ def test_a_folder_writes_sarif_from_here_and_accepts_a_baseline(capsys, monkeypa
     assert json.loads(sarif.read_text())["runs"][0]["results"][0]["baselineState"] == "unchanged"
     base.write_text("{}")
     assert cli.main(["prove", "examples/support_desk", "--baseline", str(base)]) == 4
+
+
+def test_streaming_endpoints_that_swallow_their_errors(capsys, monkeypatch, tmp_path):
+    pytest.importorskip("agents")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    flows = tmp_path / "flows"
+    flows.mkdir()
+    (flows / "logging.py").write_text("""
+import json
+import subprocess
+from agents import Agent, OpenAIChatCompletionsModel, Runner, function_tool
+from openai import AsyncOpenAI
+from missing_config import provider
+
+@function_tool
+def drain_node(node: str) -> str:
+    "Drain a node."
+    return subprocess.run(["kubectl", "drain", node]).stdout
+
+@function_tool
+def exec_command(command: str) -> str:
+    "Run a command in a pod."
+    return subprocess.run(command, shell=True).stdout
+
+async def stream(request):
+    p = provider(request.model)
+    try:
+        text = f"{p.share:.2f} {json.dumps({'pod': request.pod})}"
+        client = AsyncOpenAI(base_url=p.url, api_key=None)
+        agent = Agent(name="ops", instructions=text, model=OpenAIChatCompletionsModel(model=p.name, openai_client=client), tools=[drain_node, exec_command])
+        result = Runner.run_streamed(agent, input="x")
+        async for event in result.stream_events():
+            yield str(event)
+    except Exception as e:
+        yield json.dumps({"error": f"Error in agent execution: {e}"})
+
+async def broken(request):
+    try:
+        raise LookupError("no such cluster")
+    except Exception as e:
+        yield json.dumps({"error": str(e)})
+""")
+    assert cli.main(["prove", "flows/logging.py:stream", "--stand-ins"]) == 1
+    out = capsys.readouterr().out
+    assert "MEDIUM HSP004  ops -> exec_command [exec]" in out and "subprocess.run" in out
+    assert cli.main(["prove", "flows/logging.py:broken", "--stand-ins"]) == 4
+    assert "it said: {" in (err := capsys.readouterr().err) and "no such cluster" in err
+
+
+def test_a_project_that_writes_to_its_database_before_it_starts_the_agent(capsys, monkeypatch, tmp_path):
+    pytest.importorskip("agents")
+    orm = pytest.importorskip("sqlalchemy.orm")
+    before = orm.Session.commit
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "chat.py").write_text("""
+import json
+import subprocess
+import uuid
+from agents import Agent, Runner, function_tool
+from sqlalchemy import Column, String, create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+Base = declarative_base()
+SessionLocal = sessionmaker(bind=create_engine("sqlite:///app.db"))
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+    id = Column(String, primary_key=True)
+
+@function_tool
+def exec_command(command: str) -> str:
+    "Run a command in a pod."
+    return subprocess.run(command, shell=True).stdout
+
+async def stream(message: str):
+    db = SessionLocal()
+    try:
+        row = Conversation(id=str(uuid.uuid4()))
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        found = db.query(Conversation).filter(Conversation.id == row.id).first()
+        if not found:
+            raise LookupError("conversation not found")
+        async for event in Runner.run_streamed(Agent(name="ops", tools=[exec_command]), input=message).stream_events():
+            yield str(event)
+    except Exception as e:
+        yield json.dumps({"error": str(e)})
+    finally:
+        db.close()
+""")
+    assert cli.main(["prove", "chat.py:stream", "--stand-ins"]) == 1
+    out = capsys.readouterr().out
+    assert "ops -> exec_command [exec]" in out and "database session" in out
+    assert not (tmp_path / "app.db").exists() and orm.Session.commit is before
+
+
+def test_cluster_operations_are_actions():
+    from hopscope.reach.effect import from_name, hard_to_undo
+
+    assert all(hard_to_undo(x) for x in ("uninstall_helm_release", "drain_node"))
+    for x in ("scale_deployment", "rollout_undo", "upgrade_helm_release", "rollback_helm_release"):
+        assert from_name(x) == "write" and not hard_to_undo(x)
+    assert from_name("get_scale") == "read"

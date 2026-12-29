@@ -12,6 +12,7 @@ import functools
 import importlib.abc
 import importlib.machinery
 import inspect
+import json
 import os
 import re
 import sys
@@ -112,6 +113,12 @@ class Stub:
         return "stand-in"
 
     def __str__(self) -> str:
+        return _PLACEHOLDER
+
+    def __format__(self, spec: str) -> str:
+        for value in (_PLACEHOLDER, float(_PLACEHOLDER), int(_PLACEHOLDER)):
+            with contextlib.suppress(ValueError):
+                return format(value, spec)
         return _PLACEHOLDER
 
     def __int__(self) -> int:
@@ -217,6 +224,7 @@ class Captured(BaseException):
         self.agent = agent
 
 
+_SESSION = frozenset("add add_all begin commit connection delete execute flush get get_one merge query refresh rollback scalar scalars stream".split())
 _TEXT = frozenset({"instruction", "instructions", "description", "global_instruction", "handoff_description"})
 
 
@@ -242,9 +250,13 @@ def _own_agents(file: Path, base: Path) -> bool:
 
 
 @contextmanager
-def capture_runs(file: Path, base: Path) -> Iterator[None]:
-    """While active, starting a run raises :class:`Captured`, ``input()`` answers, and agents accept stand-ins."""
+def capture_runs(file: Path, base: Path) -> Iterator[list[str]]:
+    """While active, starting a run raises :class:`Captured`, ``input()`` answers, and agents accept stand-ins.
+
+    Yields what was stood in for on the way.
+    """
     undo: list[tuple[Any, str, Any]] = []
+    used: list[str] = []
 
     def put(owner: Any, name: str, value: Any) -> None:
         undo.append((owner, name, owner.__dict__[name]))
@@ -262,6 +274,19 @@ def capture_runs(file: Path, base: Path) -> Iterator[None]:
         else:
             cls.__init__ = init
             undo.append((cls, "__init__", None))
+
+    def offline(cls: Any) -> None:
+        """The client is never used: the model is a script. It must only not fail on a stand-in or a missing key."""
+        real = cls.__init__
+
+        @functools.wraps(real)
+        def init(self: Any, *args: Any, **kwargs: Any) -> None:
+            kwargs = {k: v for k, v in kwargs.items() if not isinstance(v, Stub)}
+            if not kwargs.get("api_key"):
+                kwargs["api_key"] = "stand_in"
+            real(self, *args, **kwargs)
+
+        put(cls, "__init__", init)
 
     def openai_run(_cls: Any, starting_agent: Any = None, *_: Any, **kw: Any) -> Any:
         raise Captured(kw.get("starting_agent", starting_agent))
@@ -284,9 +309,31 @@ def capture_runs(file: Path, base: Path) -> Iterator[None]:
         for name in ("run", "run_async"):
             put(Runner, name, adk_run)
         tolerant(LlmAgent)
+    def no_database(name: str) -> Any:
+        def method(*_: Any, **__: Any) -> Any:
+            if "database session" not in used:
+                used.append("database session")
+            return Stub(f"session.{name}()")
+
+        return method
+
+    with contextlib.suppress(ImportError):  # installed or not, the tables and rows of the project are not here
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from sqlalchemy.orm import Session
+
+        for cls in (Session, AsyncSession):
+            for name in _SESSION & set(cls.__dict__):
+                put(cls, name, no_database(name))
+    with contextlib.suppress(ImportError):
+        import openai
+
+        for client in (openai.OpenAI, openai.AsyncOpenAI):
+            offline(client)
+    in_json = json.JSONEncoder.default
+    put(json.JSONEncoder, "default", lambda self, o: str(o) if isinstance(o, Stub) else in_json(self, o))
     put(builtins, "input", lambda *_: "x")
     try:
-        yield
+        yield used
     finally:
         for owner, name, value in reversed(undo):
             if value is None:
