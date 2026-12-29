@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from hopscope.prove.body import acts
+from hopscope.prove.body import acts, starts_a_process
 from hopscope.reach.effect import effect_of, from_description, hard_to_undo
 from hopscope.scan.findings import Severity
 
@@ -48,9 +48,13 @@ class ToolInfo:
     line: int | None = None
     #: Approval is decided by a function, so it may depend on the arguments.
     conditional: bool = False
+    #: Its own code starts a process with a command the model writes.
+    runs_commands: bool = False
 
     @property
     def effect(self) -> str:
+        if self.runs_commands:
+            return "exec"
         return effect_of(self.name, {"effect": from_description(self.description)})
 
 
@@ -136,6 +140,7 @@ def paths_from(graph: Graph, *, depth: int, limit: int) -> tuple[list[Path], boo
     return out, cut
 
 
+_COMMAND = frozenset({"command", "cmd", "commands", "shell_command", "bash_command", "command_line", "script", "code"})
 _READ_ONLY = re.compile(r"\bread[- ]?only\b", re.IGNORECASE)
 _ARGS = {"large": " (sample arguments with large values)", "given": " (arguments from --args)"}
 
@@ -188,6 +193,18 @@ def judge(result: Result) -> None:
                                     f"arguments; pass real ones with --args '{t.name}={{...}}'")
     gates = {o.path[-1]: (o.path[-1], o.tool.name) for o in reversed(asked)}
     maybe = [o.tool for o in seen if o.tool.conditional]  # a function decides: undecided, not free
+    bodies = {(o.path[-1], o.tool.name): acts(o.tool.file, o.tool.line) for o in ran}
+
+    def with_command(o: Observation) -> Observation:
+        does, call = bodies[(o.path[-1], o.tool.name)]
+        given = does == "acts" and starts_a_process(call) and _COMMAND & set(o.tool.schema.get("properties") or {})
+        return replace(o, tool=replace(o.tool, runs_commands=True)) if given else o
+
+    ran = [with_command(o) for o in ran]
+    own = {}  # not the framework: an action that puts a question of its own, such as input()
+    for o in reversed(ran):
+        if bodies[(o.path[-1], o.tool.name)][0] == "asks" and (o.tool.effect == "exec" or hard_to_undo(o.tool.name)):
+            own[o.path[-1]] = (o.path[-1], o.tool.name, bodies[(o.path[-1], o.tool.name)][1])
     shown: set[tuple[str, str]] = set()
     for o in ran:
         key = (o.path[-1], o.tool.name)
@@ -199,8 +216,9 @@ def judge(result: Result) -> None:
             continue
         like = gates.get(o.path[-1]) or next(iter(gates.values()), None)
         severity = Severity.LOW if like is None else Severity.HIGH if o.tool.effect == "exec" else Severity.MEDIUM
-        does, call = acts(o.tool.file, o.tool.line)
-        if like is None and does == "acts" and o.tool.effect == "exec":
+        does, call = bodies[key]
+        asks = None if like else own.get(o.path[-1]) or next(iter(own.values()), None)
+        if like is None and does == "acts" and (o.tool.effect == "exec" or asks):
             severity = Severity.MEDIUM
         note = {"boxed": f"; @{call} suggests it runs in a sandbox", "asks": f"; its code calls {call}, which may be a question of its own", "acts": f"; its code calls {call}", "unknown": f"; it hands on to {call}, not followed" if call else "",
                 "nothing": "; its own code reaches nothing outside, so it may be a placeholder"}[does]
@@ -208,7 +226,10 @@ def judge(result: Result) -> None:
             severity = Severity.LOW
         elif _READ_ONLY.search(o.tool.description):
             severity, note = Severity.LOW, note + "; its description says read-only, not checked"
-        why = f"although {like[0]} asks before {like[1]}" if like else "and no other tool of this system asks either"
+        if asks and does == "asks":
+            asks = None  # it is the one that asks
+        why = f"although {like[0]} asks before {like[1]}" if like else (
+            f"although {asks[1]} of {asks[0]} seems to ask in its own code ({asks[2]})") if asks else "and no other tool of this system asks either"
         result.findings.append(Finding("HSP004", severity, o.path, o.tool, *(like or ("", "")), f"it ran and nobody was asked, {why}{note}", does))
     result.findings.sort(key=order)
 

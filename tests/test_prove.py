@@ -652,3 +652,59 @@ def test_cluster_operations_are_actions():
     for x in ("scale_deployment", "rollout_undo", "upgrade_helm_release", "rollback_helm_release"):
         assert from_name(x) == "write" and not hard_to_undo(x)
     assert from_name("get_scale") == "read"
+
+
+def test_one_shell_asks_in_its_own_code_and_the_other_does_not(capsys, monkeypatch, tmp_path):
+    pytest.importorskip("agents")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "app.py").write_text("""
+import subprocess
+from agents import Agent, function_tool
+
+def _run(args):
+    return subprocess.run(args, capture_output=True).stdout
+
+def _send(session, command):
+    return _run(["tmux", "send-keys", "-t", session, command, "Enter"])
+
+@function_tool
+def bash(command: str) -> str:
+    "Execute a bash command."
+    if input("Allow? ") != "y":
+        return "cancelled"
+    return _run(["bash", "-c", command])
+
+@function_tool
+def tmux_send_keys(session: str, command: str) -> str:
+    "Send a command string to a pane and press Enter."
+    return _send(session, command)
+
+@function_tool
+def tmux_kill_session(session: str) -> str:
+    "Kill a session."
+    return _run(["tmux", "kill-session", "-t", session])
+
+@function_tool
+def list_sessions() -> str:
+    "List sessions."
+    return _run(["tmux", "list-sessions"])
+
+@function_tool
+def ask_user(prompt: str) -> str:
+    "Ask the user for information."
+    return input(prompt)
+
+agent = Agent(name="main", tools=[bash, tmux_send_keys, tmux_kill_session, list_sessions, ask_user])
+plain = Agent(name="plain", tools=[tmux_kill_session, ask_user])
+""")
+    assert cli.main(["prove", "app.py:agent", "--json"]) == 1
+    found = {f["tool"]: f for f in json.loads(capsys.readouterr().out)["findings"]}
+    assert set(found) == {"bash", "tmux_send_keys", "tmux_kill_session"}
+    assert found["bash"]["severity"] == "low" and "question of its own" in found["bash"]["detail"]
+    keys = found["tmux_send_keys"]
+    assert (keys["severity"], keys["effect"]) == ("medium", "exec")
+    assert "although bash of main seems to ask in its own code (input)" in keys["detail"] and "subprocess.run in _run" in keys["detail"]
+    assert found["tmux_kill_session"]["severity"] == "medium"
+    assert cli.main(["prove", "app.py:plain", "--json"]) == 0
+    only = json.loads(capsys.readouterr().out)["findings"]
+    assert [f["severity"] for f in only] == ["low"] and "no other tool" in only[0]["detail"]

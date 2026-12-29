@@ -11,6 +11,8 @@
   runs code or is hard to undo (money, messages, access, deletion) ran and nobody was asked; low if the system asks nowhere.
 - `hopscope prove --stand-ins`: loads a project whose dependencies are not installed; what was replaced is listed.
   Agents built inside functions or scripts are taken at the moment they are run. `--isolated` for throwaway containers.
+- `HSP004` follows helpers in the tool's file, takes a tool that starts a process with a `command` of the model for execution, and
+  reports an action that does not ask next to one that asks in its own code as medium.
 - `HSP004` knows `uninstall` and `drain`; `upgrade`, `rollback`, `undo` and `scale` count as writing.
 - `--stand-ins` loads more projects: stand-ins work in format strings, JSON and OpenAI clients, database
   sessions of SQLAlchemy answer without a database, files named like a module of
