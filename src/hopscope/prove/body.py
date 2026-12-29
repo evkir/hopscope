@@ -11,6 +11,7 @@ import textwrap
 import tokenize
 
 _LINES = 200
+_DEEP = 4
 _LIBRARIES = frozenset("httpx requests aiohttp urllib urllib3 smtplib subprocess shutil socket boto3 paramiko stripe slack_sdk twilio".split())
 _ACTS = frozenset("post put patch delete send send_message sendmail send_email execute executemany commit publish write write_text write_bytes "
                   "unlink rmtree system popen Popen create_subprocess_shell create_subprocess_exec chat_postMessage put_item".split())
@@ -51,10 +52,44 @@ def acts(file: str | None, line: int | None) -> tuple[str, str]:
         return "unknown", ""
     if box := next((name for d in tree.body[0].decorator_list if "sandbox" in (name := _dotted(d)).lower()), None):
         return "boxed", box
-    return read_function(tree.body[0])
+    helpers = _functions(file) if file else {}
+    return read_function(tree.body[0], {k: v for k, v in helpers.items() if k != tree.body[0].name})
 
 
-def read_function(func: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, str]:
+def starts_a_process(call: str) -> bool:
+    """``call`` as given by :func:`acts`."""
+    name = call.split(" ")[0]
+    return name.split(".")[0] == "subprocess" or name.rsplit(".", 1)[-1] in ("system", "popen", "create_subprocess_shell", "create_subprocess_exec")
+
+
+def _functions(file: str) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    """The functions of the tool's own file: a tool is often a thin door to a helper next to it."""
+    try:
+        tree = ast.parse("".join(linecache.getlines(file)))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return {}
+    return {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def read_function(func: ast.FunctionDef | ast.AsyncFunctionDef, helpers: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] | None = None,
+                  deep: int = _DEEP) -> tuple[str, str]:
+    kind, call = _read(func)
+    if kind in ("asks", "acts") or not helpers or not deep:
+        return kind, call
+    found: dict[str, str] = {}
+    called = [n.func.id for s in func.body for n in ast.walk(s) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+    for name in dict.fromkeys(called):
+        if name in helpers:
+            inner, what = read_function(helpers[name], {k: v for k, v in helpers.items() if k != name}, deep - 1)
+            first, _, rest = what.partition(" in ")
+            found.setdefault(inner, f"{first} in {rest or name}")
+    for inner in ("asks", "acts"):
+        if inner in found:
+            return inner, found[inner]
+    return kind, call
+
+
+def _read(func: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, str]:
     calls = [n for s in func.body for n in ast.walk(s) if isinstance(n, ast.Call)]
     if own := next((name for n in calls if _ASKS.search(name := _dotted(n.func))), None):
         return "asks", own

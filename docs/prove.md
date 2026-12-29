@@ -105,4 +105,6 @@ database work. Use it only in a throwaway container without network, as `scripts
 - Not tested, and listed as such: MCP tools, hosted and built-in tools, shell and patch tools, tool classes of your own, ADK tools that call
   `request_confirmation` in their body, handoffs whose target is unknown before they run.
 - Two different functions that do the same thing under different names are not matched.
+- To grade an action, prove reads the tool's own function and the helpers it calls in the same file, up to four deep. Code in other
+  files is named, not followed. A question the tool puts itself, such as `input()`, is guessed from the names of calls.
 - It shows that the path is open, not that a model will take it.
