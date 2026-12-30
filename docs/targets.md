@@ -85,3 +85,39 @@ task (origin, context, hidden `_` fields) while handing on no more authority tha
 rules are exclusive per edge: any excess or added out-of-vocabulary permission makes it HSC004, with
 the tampering flags kept in `properties`. The DVAA manager edge escalates, so it reads as HSC004 only;
 HSC005 is exercised on synthetic edges in `tests/test_probe_chain_sarif.py`.
+
+## ContextForge 1.1.2 against 1.1.3: the cross-tenant scan (2026-12-30)
+
+IBM ContextForge MCP Gateway, built from source and bound to loopback. Two worktrees of one clone, `v1.1.2`
+(ddc60dad6) on :4444 and `v1.1.3` (5cfa08277) on :4455, each with its own sqlite file and the same
+`JWT_SECRET_KEY`, so one set of tokens is valid against both and a `403` cannot be a signature failure.
+
+Fixture on each build: an agent with `visibility: team` in a team the caller does not carry in its token, and
+a second agent inside the token's team to serve as the control. Tokens come from the gateway's own helper:
+
+    python -m mcpgateway.utils.create_jwt_token -u admin@example.com --admin --teams <team-id> -e 60
+
+`--admin` and `--teams` in one token is the whole point. The service layer lets a platform admin past the
+ownership check on email alone — `PermissionService.check_resource_ownership` returns true for an admin
+before it looks at `owner_email` — so a narrowed admin token arrives at the token-scope layer with nothing
+else in the way. 1.1.2 has no such layer on the A2A mutation routes; `a784f4ea9` adds it in 1.1.3 for
+update, state, toggle and delete, on both the `/v1/a2a` and the `/v1/admin/a2a` paths, and leaves the read,
+test and task routes to the service-layer 404.
+
+Three refusals, told apart by the control rather than by their text:
+
+| caller | token teams | 1.1.2 | 1.1.3 |
+|---|---|---|---|
+| platform admin | the agent's own team | 200 | 200 |
+| platform admin | another team | **200** | 403 |
+| team member, not owner | the agent's own team | 403 `Only the owner can update this agent` | 403 |
+
+The third row is the one to hold on to: a plain tenant never reaches the scope layer on this gateway, so a
+scan driven by two tenant tokens reports inconclusive on both builds and settles nothing either way. The
+team-admin branch of the ownership check wants the caller's team *membership* role to be `owner`; an RBAC
+`team_admin` role is a different thing and does not satisfy it.
+
+Start the gateway with `python -m uvicorn` from inside the worktree, not the installed `uvicorn` console
+script. A console script does not put the working directory on `sys.path`, so an editable install of another
+version is imported instead and the run silently tests the wrong build. Check it: `mcpgateway.__file__` must
+resolve under the worktree and `mcpgateway.__version__` must be the version you meant to run.
