@@ -8,8 +8,7 @@ import json
 import httpx
 import pytest
 
-from hopscope.scan.cross_tenant import (format_report, result_to_dict, scan_cross_tenant, tenant,
-                                        token_teams)
+from hopscope.scan.cross_tenant import format_report, result_to_dict, scan_cross_tenant, tenant, token_teams
 from hopscope.targets import TargetRefused
 
 TEAM_A = "a" * 32
