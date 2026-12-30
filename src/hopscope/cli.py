@@ -216,9 +216,11 @@ def main(argv: list[str] | None = None) -> int:
     audit_cli.add_parser(sub)
     from hopscope.prove import cli as prove_cli
     from hopscope.reach import cli as reach_cli
+    from hopscope.scan import cross_cli
 
     reach_cli.add_parsers(sub)
     prove_cli.add_parser(sub)
+    cross_cli.add_parser(sub)
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -235,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
         return _probe(args)
     if args.command == "scan":
         return _scan(args)
+    if args.command == "scan-cross-tenant":
+        return cross_cli.run_cross_tenant(args)
     from hopscope.range.demo import run_demo, run_demo_ensemble, summarize
     from hopscope.tools.authority import tier
 

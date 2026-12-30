@@ -39,6 +39,8 @@ RULES: tuple[Rule, ...] = (
     Rule("HSS003", "AuthNotEnforced", "The card declares authentication but the agent answered without it"),
     Rule("HSS004", "NoDeclaredAuth", "The card declares no authentication and the endpoint could not be shown to require it"),
     Rule("HSS005", "CleartextInterface", "The card sends callers to an http:// address outside this machine"),
+    Rule("HSS006", "CrossTenantScopeIgnored",
+         "A mutation went through with a token whose team scope leaves out the agent's team"),
 )
 
 

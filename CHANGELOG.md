@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- `hopscope scan-cross-tenant --gateway URL --token LABEL=JWT`: asks an A2A gateway whether a token narrowed to one
+  team still mutates another team's agent. Reads each token's own `teams` claim, lists the agents every tenant can see,
+  and writes a field back with the value it already holds, so a probe that succeeds changes nothing. `HSS006` a mutation
+  went through with a token whose team scope leaves out the agent's team. The verdict is differential: a token must
+  first mutate an agent inside its own scope, because a gateway refuses several unrelated layers under one message, and
+  a probe that never reached the scope gate is reported inconclusive rather than clean. A token is never written down.
+  Shown on CVE-2026-156321 in IBM ContextForge MCP Gateway: a finding on 1.1.2, clean on 1.1.3.
 - `hopscope prove FILE.py:NAME`: shows that an approval gate is lost when an agent hands work on. Loads agents of the
   OpenAI Agents SDK or Google ADK, replaces the model with a script and tool bodies with canaries, and drives the real
   framework down every path. `HSP001` a tool that needs approval on an agent ran without it further down, `HSP002` the
