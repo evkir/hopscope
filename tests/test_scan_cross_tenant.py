@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 
 import httpx
 import pytest
 
-from hopscope.scan.cross_tenant import format_report, result_to_dict, scan_cross_tenant, tenant, token_teams
+from hopscope.scan import cross_cli
+from hopscope.scan.cross_tenant import (
+    format_report,
+    result_to_dict,
+    result_to_sarif,
+    scan_cross_tenant,
+    tenant,
+    token_teams,
+)
 from hopscope.targets import TargetRefused
 
 TEAM_A = "a" * 32
@@ -108,3 +117,38 @@ def test_an_unscoped_token_is_not_probed() -> None:
 def test_a_remote_gateway_is_refused_unless_asked_for() -> None:
     with pytest.raises(TargetRefused):
         scan_cross_tenant("http://example.com", _tenants(), transport=_gateway(enforce=False))
+
+
+def test_sarif_carries_each_finding_as_an_error() -> None:
+    result = scan_cross_tenant(GATEWAY, _tenants(), transport=_gateway(enforce=False))
+    doc = result_to_sarif(result)
+    assert doc["version"] == "2.1.0"
+    run = doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "hopscope-scan-cross-tenant"
+    assert "HSS006" in {r["id"] for r in run["tool"]["driver"]["rules"]}
+    assert [r["ruleId"] for r in run["results"]] == ["HSS006", "HSS006"]
+    assert {r["level"] for r in run["results"]} == {"error"}
+
+
+def test_sarif_of_a_clean_gateway_has_no_results() -> None:
+    result = scan_cross_tenant(GATEWAY, _tenants(), transport=_gateway(enforce=True))
+    assert result_to_sarif(result)["runs"][0]["results"] == []
+
+
+def test_sarif_never_carries_the_token() -> None:
+    secret = _token(TEAM_A)
+    result = scan_cross_tenant(GATEWAY, [tenant("tenant-a", secret), tenant("tenant-b", _token(TEAM_B))],
+                               transport=_gateway(enforce=False))
+    assert secret not in json.dumps(result_to_sarif(result))
+
+
+def test_cli_writes_the_sarif_file(tmp_path, monkeypatch) -> None:
+    real = cross_cli.scan_cross_tenant
+    monkeypatch.setattr(cross_cli, "scan_cross_tenant",
+                        lambda gw, ts, **kw: real(gw, ts, transport=_gateway(enforce=False), **kw))
+    out = tmp_path / "cross.sarif"
+    args = argparse.Namespace(gateway=GATEWAY, token=[f"a={_token(TEAM_A)}", f"b={_token(TEAM_B)}"], teams=[],
+                              allow_remote=False, json=False, sarif=str(out), fail_on="high")
+    assert cross_cli.run_cross_tenant(args) == 1
+    assert [r["ruleId"] for r in json.loads(out.read_text())["runs"][0]["results"]] == ["HSS006", "HSS006"]
+
