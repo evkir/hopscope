@@ -271,3 +271,22 @@ def format_report(result: CrossTenantResult) -> str:
     if counts["inconclusive"]:
         lines.append("an inconclusive probe never reached the scope gate and is not a clean result")
     return "\n".join(lines)
+
+
+def result_to_sarif(result: CrossTenantResult) -> dict[str, Any]:
+    from hopscope import __version__
+    from hopscope.scan.findings import RULES
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {"name": "hopscope-scan-cross-tenant", "version": __version__,
+                                "informationUri": "https://github.com/evkir/hopscope",
+                                "rules": [{"id": r.id, "name": r.name, "shortDescription": {"text": r.text}} for r in RULES]}},
+            "results": [
+                {"ruleId": f.rule, "level": f.severity.sarif_level, "message": {"text": f"{f.agent}: {f.detail}"},
+                 "locations": [{"logicalLocations": [{"name": f.agent, "fullyQualifiedName": f.url, "kind": "module"}]}]}
+                for f in result.findings
+            ],
+        }],
+    }

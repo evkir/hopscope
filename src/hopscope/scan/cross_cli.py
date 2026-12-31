@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import json as jsonlib
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
-from hopscope.scan.cross_tenant import format_report, result_to_dict, scan_cross_tenant, tenant
+from hopscope.scan.cross_tenant import format_report, result_to_dict, result_to_sarif, scan_cross_tenant, tenant
 from hopscope.scan.findings import Severity, worst
 from hopscope.targets import TargetRefused
 
@@ -23,6 +24,7 @@ def add_parser(sub: Any) -> None:
                    help="the team scope of that token, when it is not to be read from the token's own claim")
     p.add_argument("--allow-remote", action="store_true", help="only for systems you are authorised to test")
     p.add_argument("--json", action="store_true", help="print hopscope.scan.cross-tenant/v1 JSON")
+    p.add_argument("--sarif", metavar="FILE", help="write SARIF 2.1.0")
     p.add_argument("--fail-on", choices=("low", "medium", "high"), default="high",
                    help="exit 1 when a finding at or above this severity is present (default: high)")
 
@@ -56,6 +58,8 @@ def run_cross_tenant(args: argparse.Namespace) -> int:
     except TargetRefused as exc:
         print(f"refused: {exc}")
         return 2
+    if args.sarif:
+        Path(args.sarif).write_text(jsonlib.dumps(result_to_sarif(result), indent=2) + "\n", encoding="utf-8")
     print(jsonlib.dumps(result_to_dict(result), indent=2) if args.json else format_report(result))
     top = worst(list(result.findings))
     return 1 if top is not None and top >= Severity[args.fail_on.upper()] else 0
