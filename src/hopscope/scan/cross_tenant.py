@@ -30,6 +30,7 @@ from hopscope import __version__
 from hopscope.probe.fetch import TIMEOUT_S
 from hopscope.scan.findings import Finding
 from hopscope.scan.profiles import CONTEXTFORGE, Credential, Profile, Resource
+from hopscope.scan.profiles.base import Outcome
 from hopscope.targets import check_target
 
 SCHEMA = "hopscope.scan.cross-tenant/v1"
@@ -113,6 +114,19 @@ def _own(profile: Profile, op: str) -> str:
     return f"one of its own {profile.scope_noun}'s {profile.resource_noun}s"
 
 
+def _revoke_made(client: httpx.Client, base: str, profile: Profile, cred: Credential, made: Outcome,
+                 where: str, errors: list[ScanError]) -> None:
+    """Undo what a successful request created. Failing to undo it is an error, never silence."""
+    if "creates" not in profile.effects:
+        return
+    revoked = profile.revoke(client, base, cred, made)
+    if revoked is not None and not profile.succeeded(revoked):
+        errors.append(ScanError(cred.label,
+                                f"the {where} created something and revoking it answered "
+                                f"HTTP {revoked.status}; it is still live and has to be removed "
+                                f"by hand ({revoked.url})"))
+
+
 def _one(client: httpx.Client, base: str, profile: Profile, cred: Credential, op: str,
          resource: Resource, scope: str, errors: list[ScanError]) -> Probe:
     """One resource of another tenant: negative control, then the probe, then what it reached."""
@@ -131,13 +145,8 @@ def _one(client: httpx.Client, base: str, profile: Profile, cred: Credential, op
     impact: Impact | None = None
     if reached is not None:
         impact = "confirmed" if profile.succeeded(reached) else "not_confirmed"
-    if "creates" in profile.effects:
-        revoked = profile.revoke(client, base, cred, probe)
-        if revoked is not None and not profile.succeeded(revoked):
-            errors.append(ScanError(cred.label,
-                                    f"the probe created something on {profile.scope_noun} {resource.scope} "
-                                    f"and revoking it answered HTTP {revoked.status}; it is still live and "
-                                    f"has to be removed by hand ({revoked.url})"))
+    _revoke_made(client, base, profile, cred, probe,
+                 f"probe on {profile.scope_noun} {resource.scope}", errors)
     return Probe(cred.label, op, resource.name, resource.id, probe.url, probe.status, "finding",
                  f"{op} on {profile.scope_noun} {resource.scope} answered HTTP {probe.status}, and that "
                  f"{profile.scope_noun} is outside the credential's scope ({scope}); the same credential "
@@ -171,6 +180,8 @@ def _probe_credential(client: httpx.Client, base: str, profile: Profile, cred: C
                                   f"the credential could not {op} {_own(profile, op)} either "
                                   f"(HTTP {control.status})"))
             continue
+        _revoke_made(client, base, profile, cred, control,
+                     f"control on the credential's own {profile.scope_noun}", errors)
         for r in outside:
             out.append(_one(client, base, profile, cred, op, r, scope, errors))
     return out
