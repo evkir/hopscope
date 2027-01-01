@@ -6,6 +6,10 @@ agent of the credential's own company, which is what makes a refusal attributabl
 refuses a board mutation that carries no trusted ``Origin``, and by status alone that refusal cannot
 be told apart from an authorization refusal. A control that mints leaves a key behind, and the
 engine revokes what a control made exactly as it revokes what the probe made.
+
+The credential handed to the scan must be able to mint a key inside its own company; on Paperclip
+that is the ``agents:create`` permission. Without it the positive control is refused and every probe
+is reported inconclusive, which is correct but reads like a clean result to anyone in a hurry.
 """
 
 from __future__ import annotations
