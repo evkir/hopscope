@@ -1,15 +1,18 @@
-"""Cross-tenant authorization scan of an A2A gateway, driven by tokens the operator already holds.
+"""Cross-tenant authorization scan, driven by credentials the operator already holds.
 
-The scan writes: it asks the gateway to set a field to the value that field already holds, so a
-probe that succeeds changes nothing. Nothing is created and nothing is deleted. Only loopback,
-``.localhost`` and ``.test`` hosts are contacted unless ``allow_remote`` is set. A token never
-appears in a result, a report or a log.
+The verdict is differential rather than a reading of the product's words. A product can refuse a
+narrowed credential for several unrelated reasons under one shared message, so a refusal is read as
+clean only when it can be attributed to authorization. Where the probe route is also the control
+route, that attribution comes from the same credential having just succeeded there against its own
+tenant. Where the two routes differ, it comes from a negative control showing the credential refused
+for that tenant on a route whose check is known to exist. Without it a probe is reported
+inconclusive, never clean. Reading a refusal as "clean" is how this class of bug stays hidden.
 
-The verdict is differential rather than a reading of the gateway's words. A gateway can refuse a
-narrowed token for several unrelated reasons under one shared message, so each token is first asked
-to mutate an agent inside its own scope. Only a token that passes that control says anything about
-an agent outside it; without the control a probe is reported inconclusive, never clean. Reading a
-refusal as "clean" is how this class of bug stays hidden.
+What a probe does to the system it touches, and whether it leaves anything behind, belongs to the
+profile rather than to this module: a profile whose probe creates something says so in ``effects``,
+and the engine holds it to revoking what it made. Only loopback, ``.localhost`` and ``.test`` hosts
+are contacted unless ``allow_remote`` is set. A credential never appears in a result, a report or a
+log, and neither does anything a probe is handed back.
 """
 
 from __future__ import annotations
@@ -25,35 +28,14 @@ import httpx
 
 from hopscope import __version__
 from hopscope.probe.fetch import TIMEOUT_S
-from hopscope.scan.findings import Finding, Severity
+from hopscope.scan.findings import Finding
+from hopscope.scan.profiles import CONTEXTFORGE, Credential, Profile, Resource
 from hopscope.targets import check_target
 
 SCHEMA = "hopscope.scan.cross-tenant/v1"
-AGENTS_PATH = "/v1/a2a"
-MAX_BODY = 64 << 10
 
 Verdict = Literal["finding", "clean", "inconclusive"]
-
-
-@dataclass(frozen=True, slots=True)
-class Tenant:
-    """One token the operator holds, and the team scope that token asked the gateway for."""
-
-    label: str
-    token: str
-    teams: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class GatewayAgent:
-    id: str
-    name: str
-    team_id: str | None
-    visibility: str
-    description: str | None
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "team_id": self.team_id, "visibility": self.visibility}
+Impact = Literal["confirmed", "not_confirmed"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,11 +48,15 @@ class Probe:
     status: int | None
     verdict: Verdict
     why: str
+    impact: Impact | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"tenant": self.tenant, "operation": self.operation, "agent": self.agent,
-                "agent_id": self.agent_id, "url": self.url, "status": self.status,
-                "verdict": self.verdict, "why": self.why}
+        out: dict[str, Any] = {"tenant": self.tenant, "operation": self.operation, "agent": self.agent,
+                               "agent_id": self.agent_id, "url": self.url, "status": self.status,
+                               "verdict": self.verdict, "why": self.why}
+        if self.impact is not None:
+            out["impact"] = self.impact
+        return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,10 +67,11 @@ class ScanError:
 
 @dataclass(frozen=True, slots=True)
 class CrossTenantResult:
-    agents: tuple[GatewayAgent, ...]
+    agents: tuple[Resource, ...]
     probes: tuple[Probe, ...]
     findings: tuple[Finding, ...]
     errors: tuple[ScanError, ...]
+    profile: Profile
 
 
 def token_teams(token: str) -> tuple[str, ...]:
@@ -107,141 +94,132 @@ def token_teams(token: str) -> tuple[str, ...]:
     return tuple(t for t in teams if isinstance(t, str))
 
 
-def tenant(label: str, token: str, teams: Sequence[str] | None = None) -> Tenant:
-    return Tenant(label, token, tuple(teams) if teams is not None else token_teams(token))
+def tenant(label: str, token: str, teams: Sequence[str] | None = None) -> Credential:
+    return Credential(label, token, tuple(teams) if teams is not None else token_teams(token))
 
 
 def _client(transport: httpx.BaseTransport | None) -> httpx.Client:
     return httpx.Client(transport=transport, timeout=TIMEOUT_S, follow_redirects=False, trust_env=False)
 
 
-def _call(client: httpx.Client, method: str, url: str, token: str,
-          body: Mapping[str, Any] | None = None) -> tuple[int, Any]:
-    with client.stream(method, url, headers={"Authorization": f"Bearer {token}"}, json=body) as resp:
-        status = resp.status_code
-        raw = bytearray()
-        for chunk in resp.iter_bytes():
-            raw += chunk
-            if len(raw) > MAX_BODY:
-                return status, None
-    if not raw:
-        return status, None
-    try:
-        return status, httpx.Response(200, content=bytes(raw)).json()
-    except ValueError:
-        return status, None
+def _unreached(profile: Profile, base: str, cred: Credential, op: str,
+               resources: Sequence[Resource], why: str) -> list[Probe]:
+    """Probes that were not sent, because the control showed the credential never reaches the gate."""
+    return [Probe(cred.label, op, r.name, r.id, profile.target_url(base, op, r), None, "inconclusive", why)
+            for r in resources]
 
 
-def _agent(doc: Mapping[str, Any]) -> GatewayAgent | None:
-    agent_id = doc.get("id")
-    if not isinstance(agent_id, str):
-        return None
-    team = doc.get("teamId")
-    if not isinstance(team, str):
-        team = doc.get("team_id")
-    name = doc.get("name")
-    visibility = doc.get("visibility")
-    description = doc.get("description")
-    return GatewayAgent(agent_id, name if isinstance(name, str) else agent_id,
-                        team if isinstance(team, str) else None,
-                        visibility if isinstance(visibility, str) else "unknown",
-                        description if isinstance(description, str) else None)
+def _own(profile: Profile, op: str) -> str:
+    return f"one of its own {profile.scope_noun}'s {profile.resource_noun}s"
 
 
-def list_agents(client: httpx.Client, base: str, t: Tenant) -> tuple[int, tuple[GatewayAgent, ...]]:
-    status, doc = _call(client, "GET", base + AGENTS_PATH, t.token)
-    if status != 200 or not isinstance(doc, list):
-        return status, ()
-    found = (_agent(a) for a in doc if isinstance(a, Mapping))
-    return status, tuple(a for a in found if a is not None)
+def _one(client: httpx.Client, base: str, profile: Profile, cred: Credential, op: str,
+         resource: Resource, scope: str, errors: list[ScanError]) -> Probe:
+    """One resource of another tenant: negative control, then the probe, then what it reached."""
+    negative = profile.control_negative(client, base, cred, op, resource)
+    if negative is not None and profile.succeeded(negative):
+        return Probe(cred.label, op, resource.name, resource.id, profile.target_url(base, op, resource),
+                     None, "inconclusive",
+                     f"the credential reached {profile.scope_noun} {resource.scope} on the control route "
+                     f"(HTTP {negative.status}), so it is not scoped and the probe would say nothing")
+    probe = profile.probe(client, base, cred, op, resource)
+    if not profile.succeeded(probe):
+        return Probe(cred.label, op, resource.name, resource.id, probe.url, probe.status, "clean",
+                     f"{op} on {profile.scope_noun} {resource.scope} was refused with HTTP {probe.status} "
+                     f"while the same credential could {op} {_own(profile, op)}")
+    reached = profile.impact(client, base, cred, resource, probe)
+    impact: Impact | None = None
+    if reached is not None:
+        impact = "confirmed" if profile.succeeded(reached) else "not_confirmed"
+    if "creates" in profile.effects:
+        revoked = profile.revoke(client, base, cred, probe)
+        if revoked is not None and not profile.succeeded(revoked):
+            errors.append(ScanError(cred.label,
+                                    f"the probe created something on {profile.scope_noun} {resource.scope} "
+                                    f"and revoking it answered HTTP {revoked.status}; it is still live and "
+                                    f"has to be removed by hand ({revoked.url})"))
+    return Probe(cred.label, op, resource.name, resource.id, probe.url, probe.status, "finding",
+                 f"{op} on {profile.scope_noun} {resource.scope} answered HTTP {probe.status}, and that "
+                 f"{profile.scope_noun} is outside the credential's scope ({scope}); the same credential "
+                 f"could {op} {_own(profile, op)}", impact)
 
 
-def _update(client: httpx.Client, base: str, t: Tenant, agent: GatewayAgent) -> tuple[int, str]:
-    """Write the description the agent already has: allowed means allowed, and nothing changes."""
-    url = f"{base}{AGENTS_PATH}/{agent.id}"
-    status, _ = _call(client, "PUT", url, t.token, {"description": agent.description})
-    return status, url
-
-
-OPERATIONS = {"update": _update}
-
-
-def _ok(status: int) -> bool:
-    return 200 <= status < 300
-
-
-def _unreached(t: Tenant, op: str, agents: Sequence[GatewayAgent], base: str, why: str) -> list[Probe]:
-    """Probes that were not sent, because the control showed the token never reaches the scope gate."""
-    return [Probe(t.label, op, a.name, a.id, f"{base}{AGENTS_PATH}/{a.id}", None, "inconclusive", why)
-            for a in agents]
-
-
-def _probe_tenant(client: httpx.Client, base: str, t: Tenant, seen: Mapping[str, GatewayAgent],
-                  own: Sequence[GatewayAgent], operations: Sequence[str],
-                  errors: list[ScanError]) -> list[Probe]:
+def _probe_credential(client: httpx.Client, base: str, profile: Profile, cred: Credential,
+                      seen: Mapping[str, Resource], own: Sequence[Resource],
+                      operations: Sequence[str], errors: list[ScanError]) -> list[Probe]:
     out: list[Probe] = []
-    if not t.teams:
-        errors.append(ScanError(t.label, "the token declares no team scope, so it is meant to reach every team"))
+    if not cred.scopes:
+        errors.append(ScanError(cred.label, f"the token declares no {profile.scope_noun} scope, so it is "
+                                            f"meant to reach every {profile.scope_noun}"))
         return out
-    inside = [a for a in own if a.team_id in t.teams]
-    outside = [a for a in seen.values() if a.team_id and a.team_id not in t.teams]
+    inside = [r for r in own if r.scope in cred.scopes]
+    outside = [r for r in seen.values() if r.scope and r.scope not in cred.scopes]
     if not outside:
-        errors.append(ScanError(t.label, "no agent of another team was listed, so there was nothing to probe"))
+        errors.append(ScanError(cred.label, f"no {profile.resource_noun} of another {profile.scope_noun} "
+                                            f"was listed, so there was nothing to probe"))
         return out
-    scope = ", ".join(t.teams)
+    scope = ", ".join(cred.scopes)
     for op in operations:
-        run = OPERATIONS[op]
         if not inside:
-            out.extend(_unreached(t, op, outside, base,
-                                  "no agent inside the token's own scope, so the control could not be run"))
+            out.extend(_unreached(profile, base, cred, op, outside,
+                                  f"no {profile.resource_noun} inside the credential's own scope, so the "
+                                  f"control could not be run"))
             continue
-        control, _ = run(client, base, t, inside[0])
-        if not _ok(control):
-            out.extend(_unreached(t, op, outside, base,
-                                  f"the token could not {op} an agent of its own team either (HTTP {control})"))
+        control = profile.control_positive(client, base, cred, op, inside[0])
+        if not profile.succeeded(control):
+            out.extend(_unreached(profile, base, cred, op, outside,
+                                  f"the credential could not {op} {_own(profile, op)} either "
+                                  f"(HTTP {control.status})"))
             continue
-        for a in outside:
-            status, url = run(client, base, t, a)
-            if _ok(status):
-                out.append(Probe(t.label, op, a.name, a.id, url, status, "finding",
-                                 f"{op} on team {a.team_id} answered HTTP {status}, and that team is outside the "
-                                 f"token's scope ({scope}); the same token could {op} an agent of its own team"))
-            else:
-                out.append(Probe(t.label, op, a.name, a.id, url, status, "clean",
-                                 f"{op} on team {a.team_id} was refused with HTTP {status} while the same token "
-                                 f"could {op} an agent of its own team"))
+        for r in outside:
+            out.append(_one(client, base, profile, cred, op, r, scope, errors))
     return out
 
 
-def scan_cross_tenant(gateway: str, tenants: Sequence[Tenant], *, operations: Sequence[str] = ("update",),
+def scan_cross_tenant(gateway: str, tenants: Sequence[Credential], *,
+                      operations: Sequence[str] | None = None, profile: Profile = CONTEXTFORGE,
                       allow_remote: bool = False,
                       transport: httpx.BaseTransport | None = None) -> CrossTenantResult:
     check_target(gateway, allow_remote=allow_remote)
     base = gateway.rstrip("/")
+    ops = tuple(operations) if operations is not None else profile.operations
     probes: list[Probe] = []
     errors: list[ScanError] = []
-    seen: dict[str, GatewayAgent] = {}
-    visible: dict[str, tuple[GatewayAgent, ...]] = {}
+    seen: dict[str, Resource] = {}
+    visible: dict[str, tuple[Resource, ...]] = {}
+    trusted: list[Credential] = []
     with _client(transport) as client:
         for t in tenants:
             try:
-                status, agents = list_agents(client, base, t)
+                status, resources = profile.enumerate(client, base, t)
             except httpx.HTTPError as exc:
-                errors.append(ScanError(t.label, f"could not list agents ({type(exc).__name__})"))
-                continue
-            if not agents:
-                errors.append(ScanError(t.label, f"no agents were listed (HTTP {status})"))
-            visible[t.label] = agents
-            for a in agents:
-                seen.setdefault(a.id, a)
-        for t in tenants:
+                errors.append(ScanError(t.label, f"could not list {profile.resource_noun}s "
+                                                 f"({type(exc).__name__})"))
+                resources = ()
+            else:
+                if not resources:
+                    errors.append(ScanError(t.label, f"no {profile.resource_noun}s were listed "
+                                                     f"(HTTP {status})"))
+            visible[t.label] = resources
+            for r in resources:
+                seen.setdefault(r.id, r)
             try:
-                probes.extend(_probe_tenant(client, base, t, seen, visible.get(t.label, ()), operations, errors))
+                refused = profile.preflight(client, base, t)
+            except httpx.HTTPError as exc:
+                refused = f"the preflight could not be run ({type(exc).__name__})"
+            if refused is not None:
+                errors.append(ScanError(t.label, refused))
+                continue
+            trusted.append(t)
+        for t in trusted:
+            try:
+                probes.extend(_probe_credential(client, base, profile, t, seen,
+                                                visible.get(t.label, ()), ops, errors))
             except httpx.HTTPError as exc:
                 errors.append(ScanError(t.label, f"probe failed ({type(exc).__name__})"))
-    findings = tuple(Finding("HSS006", Severity.HIGH, p.agent, p.url, p.why)
+    findings = tuple(Finding(profile.rule, profile.severity, p.agent, p.url, p.why)
                      for p in probes if p.verdict == "finding")
-    return CrossTenantResult(tuple(seen.values()), tuple(probes), findings, tuple(errors))
+    return CrossTenantResult(tuple(seen.values()), tuple(probes), findings, tuple(errors), profile)
 
 
 def _safe(text: str) -> str:
@@ -252,7 +230,8 @@ def result_to_dict(result: CrossTenantResult) -> dict[str, Any]:
     return {
         "schema": SCHEMA,
         "version": __version__,
-        "agents": [a.to_dict() for a in result.agents],
+        "profile": result.profile.name,
+        "agents": [result.profile.resource_to_dict(a) for a in result.agents],
         "probes": [p.to_dict() for p in result.probes],
         "findings": [f.to_dict() for f in result.findings],
         "errors": [{"where": e.where, "reason": e.reason} for e in result.errors],
