@@ -3,6 +3,16 @@
 ## [Unreleased]
 
 ### Added
+- `hopscope scan-cross-tenant --profile`: the cross-tenant scan is driven by a product profile, so
+  the same oracle runs against more than one product. `contextforge` keeps the previous behaviour;
+  `paperclip` covers the key-minting route of GHSA-3xx2-mqjm-hg9x (CWE-639), where listing a
+  company's agents is guarded and minting a key on one is not. A profile whose probe creates
+  something declares it, needs `--allow-create`, and the engine revokes what both the probe and the
+  control made, reporting anything it could not revoke. `--scope` gives a credential's tenants when
+  they cannot be read from the credential itself. Shown on Paperclip: a finding on b649bd4, clean on
+  v2026.416.0, one command against each.
+
+### Added
 - `hopscope scan-cross-tenant --gateway URL --token LABEL=JWT`: asks an A2A gateway whether a token narrowed to one
   team still mutates another team's agent. Reads each token's own `teams` claim, lists the agents every tenant can see,
   and writes a field back with the value it already holds, so a probe that succeeds changes nothing. `HSS006` a mutation

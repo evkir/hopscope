@@ -91,10 +91,16 @@ def test_a_csrf_refusal_is_never_reported_as_clean() -> None:
 def test_a_key_that_could_not_be_revoked_is_an_error() -> None:
     result = _scan(_board(enforce_keys=False, revoke_fails=True))
     assert {p.verdict for p in result.probes} == {"finding"}
-    assert any("still live" in e.reason for e in result.errors)
+    assert any("probe" in e.reason and "still live" in e.reason for e in result.errors)
 
 
 def test_agents_are_read_when_the_route_wraps_them() -> None:
     result = _scan(_board(enforce_keys=False, wrapped=True))
     assert {a.name for a in result.agents} == {"att-agent", "victim-agent"}
     assert [p.verdict for p in result.probes] == ["finding", "finding"]
+
+
+def test_a_control_key_that_could_not_be_revoked_is_an_error() -> None:
+    result = _scan(_board(enforce_keys=True, revoke_fails=True))
+    assert result.findings == ()
+    assert any("control" in e.reason and "still live" in e.reason for e in result.errors)

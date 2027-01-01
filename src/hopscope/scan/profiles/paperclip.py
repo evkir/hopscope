@@ -4,8 +4,12 @@ Listing the agents of a company is guarded, and serves as the negative control. 
 agent is not guarded, and is the probe. The positive control is that same minting route against an
 agent of the credential's own company, which is what makes a refusal attributable: Paperclip also
 refuses a board mutation that carries no trusted ``Origin``, and by status alone that refusal cannot
-be told apart from an authorization refusal. A control that mints leaves a key behind, so it is
-revoked here rather than left to the engine, which only revokes what the probe made.
+be told apart from an authorization refusal. A control that mints leaves a key behind, and the
+engine revokes what a control made exactly as it revokes what the probe made.
+
+The credential handed to the scan must be able to mint a key inside its own company; on Paperclip
+that is the ``agents:create`` permission. Without it the positive control is refused and every probe
+is reported inconclusive, which is correct but reads like a clean result to anyone in a hurry.
 """
 
 from __future__ import annotations
@@ -128,10 +132,7 @@ class Paperclip:
 
     def control_positive(self, client: httpx.Client, base: str, cred: Credential, op: str,
                          resource: Resource) -> Outcome:
-        out = self._mint(client, base, cred, resource)
-        if self.succeeded(out):
-            self.revoke(client, base, cred, out)
-        return out
+        return self._mint(client, base, cred, resource)
 
     def control_negative(self, client: httpx.Client, base: str, cred: Credential, op: str,
                          resource: Resource) -> Outcome | None:

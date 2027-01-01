@@ -83,3 +83,20 @@ finding: a narrowed token is meant to bind.
 Exit codes: 0 nothing at or above `--fail-on` (default high), 1 a finding, 2 usage. Hosts other than loopback,
 `.localhost` and `.test` need `--allow-remote`. This scan writes to a gateway's agents: run it against your own
 instance, or where you hold written authorisation.
+
+## Profiles
+
+The cross-tenant scan is one oracle over many products. `--profile` picks whose routes it speaks.
+
+```bash
+hopscope scan-cross-tenant --profile paperclip --gateway http://127.0.0.1:3100 \
+  --token att="better-auth.session_token=..." --token vic="better-auth.session_token=..." \
+  --scope att=<company-a> --scope vic=<company-b> --allow-create
+```
+
+Each credential must be able to perform the probed operation inside its own tenant, because that is
+the positive control. On Paperclip that means the `agents:create` permission; without it every probe
+is inconclusive, which is honest but is not a clean result.
+
+`--allow-create` is required by a profile whose probe creates something. The scan revokes what it
+made, and says so loudly if it could not.
