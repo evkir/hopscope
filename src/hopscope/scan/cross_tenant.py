@@ -116,15 +116,21 @@ def _own(profile: Profile, op: str) -> str:
 
 def _revoke_made(client: httpx.Client, base: str, profile: Profile, cred: Credential, made: Outcome,
                  where: str, errors: list[ScanError]) -> None:
-    """Undo what a successful request created. Failing to undo it is an error, never silence."""
-    if "creates" not in profile.effects:
+    """Undo what a successful request changed. Failing to undo it is an error, never silence."""
+    if "creates" in profile.effects:
+        did = "created something"
+        left = "it is still live and has to be removed by hand"
+    elif "rebinds" in profile.effects:
+        did = "rewrote the tool's agent binding"
+        left = (f"it still points at the other {profile.scope_noun}'s {profile.resource_noun} "
+                f"and has to be restored by hand")
+    else:
         return
     revoked = profile.revoke(client, base, cred, made)
     if revoked is not None and not profile.succeeded(revoked):
         errors.append(ScanError(cred.label,
-                                f"the {where} created something and revoking it answered "
-                                f"HTTP {revoked.status}; it is still live and has to be removed "
-                                f"by hand ({revoked.url})"))
+                                f"the {where} {did} and revoking it answered "
+                                f"HTTP {revoked.status}; {left} ({revoked.url})"))
 
 
 def _one(client: httpx.Client, base: str, profile: Profile, cred: Credential, op: str,

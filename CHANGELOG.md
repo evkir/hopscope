@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+- `hopscope scan-cross-tenant --profile contextforge-a2a`: asks an A2A gateway whether a tool's
+  agent binding is held to the caller's team scope. An A2A tool carries the id of the agent it
+  speaks for in `annotations.a2a_agent_id`, and the gateway drives whatever agent that id names,
+  using that agent's own endpoint and stored credential. The probe writes the annotation block back
+  with another team's agent id; the positive control is the same write naming the agent the tool
+  already holds, because a gateway that forbids rebinding outright refuses both, and then a refused
+  probe says nothing about scope. The call that follows is the impact, and its arguments are taken
+  from the tool's own input schema, so a call refused for being malformed is never read as a
+  refusal to authorize. `HSS007` a tool's agent binding was rewritten to an agent of another tenant.
+  The probe rewrites one of the caller's own tools, so it declares `rebinds`, needs `--allow-rebind`,
+  and the engine restores the binding from the product's own link between an agent and its tool,
+  reporting anything it could not restore. A tool that already points outside its own team is
+  reported rather than probed, because that write would change nothing and prove nothing. Shown on
+  CVE-2026-133123 in IBM ContextForge MCP Gateway: a finding whose call reaches the other team's
+  private agent on 1.1.2, clean on 1.1.3.
+
 ## [0.4.0] - 2027-01-01
 
 ### Added
