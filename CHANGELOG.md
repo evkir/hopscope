@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
 ### Added
 - `hopscope scan-cross-tenant --profile`: the cross-tenant scan is driven by a product profile, so
   the same oracle runs against more than one product. `contextforge` keeps the previous behaviour;
