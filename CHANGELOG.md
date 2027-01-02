@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
 ### Added
 - `hopscope scan-cross-tenant --profile contextforge-a2a`: asks an A2A gateway whether a tool's
   agent binding is held to the caller's team scope. An A2A tool carries the id of the agent it
