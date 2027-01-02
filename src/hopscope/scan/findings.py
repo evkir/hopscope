@@ -41,6 +41,8 @@ RULES: tuple[Rule, ...] = (
     Rule("HSS005", "CleartextInterface", "The card sends callers to an http:// address outside this machine"),
     Rule("HSS006", "CrossTenantScopeIgnored",
          "A mutation went through with a token whose team scope leaves out the agent's team"),
+    Rule("HSS007", "CrossTenantAgentBinding",
+         "A tool's agent binding was rewritten to an agent of another tenant"),
 )
 
 

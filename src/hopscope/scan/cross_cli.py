@@ -30,6 +30,8 @@ def add_parser(sub: Any) -> None:
     p.add_argument("--teams", action="append", default=[], help=argparse.SUPPRESS)
     p.add_argument("--allow-create", action="store_true",
                    help="permit a profile whose probe creates something; the engine revokes it afterwards")
+    p.add_argument("--allow-rebind", action="store_true",
+                   help="permit a profile whose probe rewrites one of the caller's own tools; the engine restores it afterwards")
     p.add_argument("--allow-remote", action="store_true", help="only for systems you are authorised to test")
     p.add_argument("--json", action="store_true", help="print hopscope.scan.cross-tenant/v1 JSON")
     p.add_argument("--sarif", metavar="FILE", help="write SARIF 2.1.0")
@@ -61,6 +63,10 @@ def run_cross_tenant(args: argparse.Namespace) -> int:
         return 2
     if len(tokens) < 2:
         print("give at least two credentials, one for each tenant, so one can be checked against the other")
+        return 2
+    if "rebinds" in profile.effects and not getattr(args, "allow_rebind", False):
+        print(f"the {profile.name} probe rewrites one of the caller's own A2A tools to point at "
+              f"the other team's agent and restores it afterwards; pass --allow-rebind to run it")
         return 2
     if "creates" in profile.effects and not getattr(args, "allow_create", False):
         print(f"the {profile.name} probe creates an API key on the other tenant and revokes it afterwards; "

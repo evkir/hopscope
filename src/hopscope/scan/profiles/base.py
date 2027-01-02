@@ -44,6 +44,27 @@ class Outcome:
     url: str
 
 
+MAX_BODY = 64 << 10
+
+
+def call_json(client: httpx.Client, method: str, url: str, secret: str,
+              body: Mapping[str, Any] | None = None) -> Outcome:
+    """One request carrying the credential, with the answer parsed as JSON when there was any."""
+    with client.stream(method, url, headers={"Authorization": f"Bearer {secret}"}, json=body) as resp:
+        status = resp.status_code
+        raw = bytearray()
+        for chunk in resp.iter_bytes():
+            raw += chunk
+            if len(raw) > MAX_BODY:
+                return Outcome(status, None, url)
+    if not raw:
+        return Outcome(status, None, url)
+    try:
+        return Outcome(status, httpx.Response(200, content=bytes(raw)).json(), url)
+    except ValueError:
+        return Outcome(status, None, url)
+
+
 class Profile(Protocol):
     name: str
     rule: str

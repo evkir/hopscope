@@ -100,3 +100,24 @@ is inconclusive, which is honest but is not a clean result.
 
 `--allow-create` is required by a profile whose probe creates something. The scan revokes what it
 made, and says so loudly if it could not.
+
+`contextforge-a2a` covers a second bug in the same product, CVE-2026-133123. An A2A tool names the
+agent it speaks for in its annotations, and rewriting that name points the tool at another team's
+agent.
+
+```bash
+hopscope scan-cross-tenant --profile contextforge-a2a --gateway http://127.0.0.1:4444 \
+  --token att=<jwt-team-a> --token vic=<jwt-team-b> --allow-rebind
+```
+
+Here the positive control is the same write carrying the binding the tool already holds, not a
+rebind to another agent of the credential's own team. 1.1.3 forbids changing the binding at all, so
+a control that changed it would fail on a patched gateway and every probe would come back
+inconclusive. The call that follows a successful rebind is the impact, and its arguments come from
+the tool's own input schema, because a call that leaves a required field out is refused for being
+malformed, and that refusal says nothing about who may reach the agent.
+
+`--allow-rebind` is required by a profile whose probe rewrites one of the caller's own tools. The
+scan restores the binding afterwards, reading the original from the product's own link between an
+agent and its tool, and says so loudly if it could not. A tool that already points at another
+team's agent is reported instead of probed, because rewriting it would change nothing.
